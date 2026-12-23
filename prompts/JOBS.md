@@ -212,7 +212,7 @@ You own engine/dj/ai/ except fxbank/, engine/tests/ai/ except fxbank/, and tools
 2. Bridges: ACE-Step takes BPM, key/scale, time signature and duration directly. Prompt for instrumental hip hop drum fill / riser / beat bridge at the target BPM and Camelot key, energy-matched. Minimum output is 10 s: generate 10-20 s and trim to 4 or 8 bars on the grid. Loudness-match. Cache by (bpm, key, kind, seed).
 3. dj.ai.bridges.request(...) runs during the current song with a deadline. Miss or failure: return None, and the scheduler falls back to FxBank.pick("drum_bridge", ...), then tempo_jump hard cut. Log which path played.
 4. Measure on my RX 6800 XT: Vulkan time per bridge, then CPU time. If Vulkan won't run, say so plainly in the handoff with the error; don't try other GPU stacks without asking me.
-5. faster-whisper (CPU, small) on vocal stems for last/first lines; wordplay score for the chaos dial.
+5. faster-whisper (CPU, medium.en, already run by job H) on vocal stems for last/first lines; wordplay score for the chaos dial.
 Done when: an ACE-Step bridge plays at the right BPM and key with no gap in a live session (or the handoff shows the GPU path failed and the bank fallback plays cleanly), and generation time per bridge is logged.
 ```
 

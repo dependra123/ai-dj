@@ -87,6 +87,13 @@ dj.ai.bridges.request(bpm, camelot, bars, energy, deadline_s) -> BridgeJob   # a
 dj.engine.transitions.REGISTRY: dict[str, Transition]     # Transition{name, tier, min_bars, render(ctx) -> RenderPlan}
 dj.engine.render_offline(a, b, transition, out_wav)       # phase 2 blend and test harness
 PlannedTransition { from_id, to_id, transition, out_at_s, in_at_s, bars, stretch_ratio, tier, reason }
+dj.analysis.lyrics.safe_cut(track_id, beat) -> bool        # true only at a breath   .load(track_id) -> Lyrics | None
+dj.analysis.stems.load_stems(track_id) -> Stems            .stem_levels(track_id) -> dict      # empty until the song is split
+move.settings(ctx) -> dict (plain JSON)                    move.replay(ctx, settings) -> RenderPlan   # same settings, same audio
+dj.mixplan.best_recipe(from_id, to_id, chaos, recent) -> MixRecipe | None    # from the cache, returns at once
+MixRecipe { id, from_id, to_id, transition, tier, out_at_s, in_at_s, lands_at_s, bars, stretch_ratio, seed, settings, clips[], versions{},
+            checks[] {name, ok, value?, note}, score, reason, audio_hash?, created_at }
+Favourite { id, name, recipe: MixRecipe, created_at, problem? }
 ```
 
 `dj/session.py` (lead, written at merge) joins these up: it scans at startup and after a library change, and on each `now_playing` asks `SetBuilder.next` for a plan and passes it to `Engine.plan`. No job calls another job's code for this.

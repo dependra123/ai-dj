@@ -11,6 +11,25 @@ class Model(RootModel[Any]):
     root: Any
 
 
+class RecipeCheck(BaseModel):
+    """
+    One measured rule on a rendered mix. ok is false when it can't be measured
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: Annotated[
+        str,
+        Field(
+            description='cut_word, silent_voice, hole, off_grid, key_clash, two_voices, clipping'
+        ),
+    ]
+    ok: bool
+    value: float | None
+    note: str
+
+
 class WildCandidate(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -557,6 +576,76 @@ class PlannedTransition(BaseModel):
     stretch_ratio: Annotated[float, Field(gt=0.0)]
     tier: Literal['clean', 'spicy', 'wild']
     reason: str
+
+
+class MixRecipe(BaseModel):
+    """
+    Everything needed to play one transition again exactly
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: Annotated[
+        str,
+        Field(
+            description='Hash of everything that decides the sound, so the same recipe always has the same id'
+        ),
+    ]
+    from_id: Annotated[
+        str,
+        Field(
+            description='First 16 hex of sha1(ascii decimal file size + first 1 MB + last 1 MB).',
+            pattern='^[0-9a-f]{16}$',
+        ),
+    ]
+    to_id: Annotated[
+        str,
+        Field(
+            description='First 16 hex of sha1(ascii decimal file size + first 1 MB + last 1 MB).',
+            pattern='^[0-9a-f]{16}$',
+        ),
+    ]
+    transition: Annotated[
+        str, Field(description='Key in dj.engine.transitions.REGISTRY')
+    ]
+    tier: Literal['clean', 'spicy', 'wild']
+    out_at_s: Annotated[float, Field(ge=0.0)]
+    in_at_s: Annotated[float, Field(ge=0.0)]
+    lands_at_s: Annotated[
+        float,
+        Field(description='Position in the new song when it is on its own', ge=0.0),
+    ]
+    bars: Annotated[int, Field(ge=0)]
+    stretch_ratio: Annotated[float, Field(gt=0.0)]
+    seed: int
+    settings: Annotated[
+        dict[str, Any],
+        Field(description='What move.settings(ctx) returned. Replayed as is'),
+    ]
+    clips: Annotated[list[str], Field(description='FxClip ids used, in order')]
+    versions: Annotated[
+        dict[str, str],
+        Field(
+            description='What it was made from: analysis, stems, lyrics, move and bank versions, and both beat fixes'
+        ),
+    ]
+    checks: list[RecipeCheck]
+    score: Annotated[float, Field(ge=0.0, le=1.0)]
+    reason: Annotated[str, Field(description='Why it was kept or dropped')]
+    audio_hash: str | None
+    created_at: Annotated[str, Field(description='ISO 8601')]
+
+
+class Favourite(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: str
+    name: str
+    recipe: MixRecipe
+    created_at: Annotated[str, Field(description='ISO 8601')]
+    problem: str | None
 
 
 class RequestItem(BaseModel):

@@ -12,7 +12,7 @@ A job edits only its paths, plus new files in `docs/handoff/` and `docs/contract
 | E Server | `engine/dj/server/`, `engine/tests/server/` |
 | F UI shell | `app/src/ui/`, `app/src/styles/`, `app/index.html` |
 | G Visualizer | `app/src/viz/` |
-| H Wild moves (wave 2) | `engine/dj/engine/transitions/wild/`, `engine/dj/engine/fx/`, `engine/dj/analysis/stems.py`, `engine/dj/analysis/lyrics.py` |
+| H Wild moves (wave 2) | `engine/dj/engine/transitions/wild/`, `engine/dj/engine/fx/`, `engine/dj/analysis/stems.py`, `engine/dj/analysis/lyrics.py`, `engine/tests/engine/wild/`, `engine/tests/analysis/test_stems.py`, `engine/tests/analysis/test_lyrics.py` |
 | I Viz events (wave 2) | `app/src/viz/events/` |
 | L Effects bank (wave 2) | `engine/dj/ai/fxbank/`, `engine/tests/ai/fxbank/`, `tools/sa3/` |
 | M Mix planner (wave 2, after H and L) | `engine/dj/mixplan/`, `engine/tests/mixplan/` |

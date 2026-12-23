@@ -43,6 +43,80 @@ export interface PlannedTransition {
   tier: Tier
   reason: string
 }
+/**
+ * One measured rule on a rendered mix. ok is false when it can't be measured
+ */
+export interface RecipeCheck {
+  /**
+   * cut_word, silent_voice, hole, off_grid, key_clash, two_voices, clipping
+   */
+  name: string
+  ok: boolean
+  value: number | null
+  note: string
+}
+/**
+ * Everything needed to play one transition again exactly
+ */
+export interface MixRecipe {
+  /**
+   * Hash of everything that decides the sound, so the same recipe always has the same id
+   */
+  id: string
+  from_id: TrackId
+  to_id: TrackId
+  /**
+   * Key in dj.engine.transitions.REGISTRY
+   */
+  transition: string
+  tier: Tier
+  out_at_s: number
+  in_at_s: number
+  /**
+   * Position in the new song when it is on its own
+   */
+  lands_at_s: number
+  bars: number
+  stretch_ratio: number
+  seed: number
+  /**
+   * What move.settings(ctx) returned. Replayed as is
+   */
+  settings: {
+    [k: string]: unknown
+  }
+  /**
+   * FxClip ids used, in order
+   */
+  clips: string[]
+  /**
+   * What it was made from: analysis, stems, lyrics, move and bank versions, and both beat fixes
+   */
+  versions: {
+    [k: string]: string
+  }
+  checks: RecipeCheck[]
+  score: number
+  /**
+   * Why it was kept or dropped
+   */
+  reason: string
+  audio_hash: string | null
+  /**
+   * ISO 8601
+   */
+  created_at: string
+}
+export interface Favourite {
+  id: string
+  name: string
+  recipe: MixRecipe
+  /**
+   * ISO 8601
+   */
+  created_at: string
+  problem: string | null
+}
 export interface RequestItem {
   id: string
   track_id: TrackId

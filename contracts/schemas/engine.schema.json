@@ -75,6 +75,194 @@
       ],
       "additionalProperties": false
     },
+    "RecipeCheck": {
+      "type": "object",
+      "description": "One measured rule on a rendered mix. ok is false when it can't be measured",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "cut_word, silent_voice, hole, off_grid, key_clash, two_voices, clipping"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "ok",
+        "value",
+        "note"
+      ],
+      "additionalProperties": false
+    },
+    "MixRecipe": {
+      "type": "object",
+      "description": "Everything needed to play one transition again exactly",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Hash of everything that decides the sound, so the same recipe always has the same id"
+        },
+        "from_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "to_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "transition": {
+          "type": "string",
+          "description": "Key in dj.engine.transitions.REGISTRY"
+        },
+        "tier": {
+          "$ref": "#/$defs/Tier"
+        },
+        "out_at_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "in_at_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lands_at_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Position in the new song when it is on its own"
+        },
+        "bars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stretch_ratio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "What move.settings(ctx) returned. Replayed as is"
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "FxClip ids used, in order"
+        },
+        "versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "What it was made from: analysis, stems, lyrics, move and bank versions, and both beat fixes"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeCheck"
+          }
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why it was kept or dropped"
+        },
+        "audio_hash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Hash of the rendered mix, to prove a replay is the same"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "description": "ISO 8601"
+        }
+      },
+      "required": [
+        "id",
+        "from_id",
+        "to_id",
+        "transition",
+        "tier",
+        "out_at_s",
+        "in_at_s",
+        "lands_at_s",
+        "bars",
+        "stretch_ratio",
+        "seed",
+        "settings",
+        "clips",
+        "versions",
+        "checks",
+        "score",
+        "reason",
+        "audio_hash",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "Favourite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "recipe": {
+          "$ref": "#/$defs/MixRecipe"
+        },
+        "created_at": {
+          "type": "string",
+          "description": "ISO 8601"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Set when a song, its beat grid or its stems changed, so it no longer fits"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "recipe",
+        "created_at",
+        "problem"
+      ],
+      "additionalProperties": false
+    },
     "RequestItem": {
       "type": "object",
       "properties": {

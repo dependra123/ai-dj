@@ -22,6 +22,18 @@ export default defineConfig({
     root: here,
     plugins: [react()],
     server: { host: '127.0.0.1', watch: { ignored: ['**/.worktrees/**', '**/out/**'] } },
+    // Found one by one while the window loads, these reload it halfway and leave two Reacts and a blank page.
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom/client',
+        'three',
+        'postprocessing',
+        'zustand',
+        'zustand/vanilla',
+        'lucide-react'
+      ]
+    },
     build: { outDir: 'out/renderer', rollupOptions: { input: { index: resolve(here, 'index.html') } } }
   }
 })

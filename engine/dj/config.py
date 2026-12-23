@@ -16,6 +16,7 @@ class Config:
     test_audio: Path | None
     data_dir: Path
     out_dir: Path
+    sa3_python: Path | None = None  # the Stable Audio 3 environment, if not tools/sa3/.venv
 
     @property
     def db_path(self) -> Path:
@@ -76,6 +77,7 @@ def load_config() -> Config:
         test_audio=setting("DJ_TEST_AUDIO"),
         data_dir=setting("DJ_DATA_DIR") or local / "ai-dj",
         out_dir=REPO_DIR / "out",
+        sa3_python=setting("DJ_SA3_PYTHON"),
     )
 
 

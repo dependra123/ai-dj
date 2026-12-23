@@ -9,7 +9,8 @@ export type FxKind =
   | 'reverse_cymbal'
   | 'tape_stop'
   | 'vinyl'
-  | 'horn'
+  | 'rewind'
+  | 'glitch'
   | 'drum_bridge'
   | 'melodic_bridge'
 /**
@@ -389,6 +390,10 @@ export interface BeatInfo {
   phase: number
   bar_phase: number
   is_downbeat: boolean
+  /**
+   * True during the first beat of a phrase (usually 8 bars)
+   */
+  is_phrase: boolean
 }
 export interface TransitionProgress {
   name: string

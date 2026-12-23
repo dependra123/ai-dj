@@ -539,14 +539,19 @@ class Engine:
         levels: dict[str, Any] = analyser.run(window)
         segment = self.mixer.at(frame)
         view = segment.view(frame) if segment else None
-        beat, bpm, energy = BeatInfo(index=0, phase=0, bar_phase=0, is_downbeat=False), 0.0, 0.0
+        beat = BeatInfo(index=0, phase=0, bar_phase=0, is_downbeat=False, is_phrase=False)
+        bpm = energy = 0.0
         if view:
             deck = view.decks[view.main]
             grid = deck.song.grid
             number = max(0.0, grid.beat_at(deck.position_s))
             place = grid.bar_position(number)
             beat = BeatInfo(
-                index=int(number), phase=number % 1, bar_phase=min(1.0, place / BAR), is_downbeat=place < 1
+                index=int(number),
+                phase=number % 1,
+                bar_phase=min(1.0, place / BAR),
+                is_downbeat=place < 1,
+                is_phrase=place < 1 and grid.bar_index(number) in deck.song.analysis.phrases,
             )
             bpm = deck.song.analysis.bpm * deck.rate
             bars = deck.song.analysis.energy_per_bar

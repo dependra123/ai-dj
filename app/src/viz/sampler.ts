@@ -27,6 +27,8 @@ export interface Frame {
   /** True on the one frame where a new beat starts. */
   beat: boolean
   downbeat: boolean
+  /** This downbeat starts a phrase. */
+  phrase: boolean
   /** Beats elapsed since the last frame. */
   beatDelta: number
   /** Strength of an onset that landed since the last frame, else 0. */
@@ -52,6 +54,7 @@ export class TelemetrySampler {
     barPhase: 0,
     beat: false,
     downbeat: false,
+    phrase: false,
     beatDelta: 0,
     onset: 0,
     transition: null,
@@ -61,17 +64,19 @@ export class TelemetrySampler {
   private lastOnsetMs = -Infinity
   private lastOnset = 0
   private wasLive = false
+  private phraseIndex = NaN // the last beat known to start a phrase
 
   reset(): void {
     this.lastMs = this.lastOnsetMs = -Infinity
     this.lastOnset = 0
     this.wasLive = false
     this.frame.beatIndex = -1
+    this.phraseIndex = NaN
   }
 
   at(history: readonly TelemetryEvent[], ms: number | null, dt: number): Frame {
     const f = this.frame
-    f.beat = f.downbeat = false
+    f.beat = f.downbeat = f.phrase = false
     f.onset = 0
     // Only interpolate between adjacent valid samples in this clock epoch.
     let i = history.length - 1
@@ -118,9 +123,12 @@ export class TelemetrySampler {
     const phase = position - steps
     // A late sample can put us back a hair before the beat we already drew.
     const wentBack = index === f.beatIndex - 1 && phase > 0.5
+    if (a.beat.is_phrase) this.phraseIndex = index - steps
     if (index !== f.beatIndex && !wentBack) {
       f.beat = this.wasLive
       f.downbeat = f.beat && (steps ? beatInBar % BEATS_PER_BAR === 0 : a.beat.is_downbeat)
+      // Between samples, count on from the last phrase the engine marked.
+      f.phrase = f.downbeat && (steps ? (index - this.phraseIndex) % 32 === 0 : a.beat.is_phrase)
       f.beatIndex = index
     }
     f.beatDelta = (dt * f.bpm) / 60

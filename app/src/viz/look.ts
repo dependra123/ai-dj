@@ -42,7 +42,7 @@ const copy = (look: Look): Look => ({
 })
 
 /** Moves are cuts when the audio cuts: the picture snaps with them instead of gliding. */
-export const isHardCut = (transition: string) => /^(drop|tempo_jump)/.test(transition)
+export const isHardCut = (transition: string) => /^(drop|tempo_jump|backspin|vinyl_brake)/.test(transition)
 
 /** The part of a transition the picture blends over. */
 export const BLEND_FROM = 0.35

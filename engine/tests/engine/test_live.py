@@ -336,6 +336,8 @@ def test_beats_and_onsets_match_the_real_time_clock(tmp_path, monkeypatch):
     phase = np.array([t.beat.index + t.beat.phase for t in late])
     assert np.abs((phase * 500 + 500) - at).max() < 5
     assert all(t.audible_at_ms - t.engine_ms == pytest.approx(latency) for t in late)
+    phrase_beats = {t.beat.index for t in seen if t.bpm and t.beat.is_phrase}
+    assert phrase_beats == {0}  # the next phrase starts at beat 32, after 16 s
     onset = np.array([t.onset for t in late])
     for click in range(3500, 12_500, 500):
         near = np.abs(at - click) < 200
@@ -477,7 +479,8 @@ def test_go_crazy_during_a_render_and_before_other_changes_is_kept(rig, monkeypa
 
 
 def test_go_crazy_does_not_wipe_a_pending_change(rig):
-    engine, _, _ = rig  # no wild moves here, and no control thread to consume the flags
+    engine, _, _ = rig  # no control thread to consume the flags
+    engine._wild_moves = lambda: []
     engine.lock(True)
     engine.go_crazy()
     assert engine._dirty and engine._redo and not engine._force_wild

@@ -79,7 +79,8 @@ class FxBankPlanItem(BaseModel):
         'reverse_cymbal',
         'tape_stop',
         'vinyl',
-        'horn',
+        'rewind',
+        'glitch',
         'drum_bridge',
         'melodic_bridge',
     ]
@@ -111,7 +112,8 @@ class FxClip(BaseModel):
         'reverse_cymbal',
         'tape_stop',
         'vinyl',
-        'horn',
+        'rewind',
+        'glitch',
         'drum_bridge',
         'melodic_bridge',
     ]
@@ -225,6 +227,10 @@ class BeatInfo(BaseModel):
     phase: Annotated[float, Field(ge=0.0, le=1.0)]
     bar_phase: Annotated[float, Field(ge=0.0, le=1.0)]
     is_downbeat: bool
+    is_phrase: Annotated[
+        bool,
+        Field(description='True during the first beat of a phrase (usually 8 bars)'),
+    ]
 
 
 class TransitionProgress(BaseModel):
@@ -898,7 +904,8 @@ FxKind = Literal[
     'reverse_cymbal',
     'tape_stop',
     'vinyl',
-    'horn',
+    'rewind',
+    'glitch',
     'drum_bridge',
     'melodic_bridge',
 ]

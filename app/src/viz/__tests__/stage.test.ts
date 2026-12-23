@@ -101,7 +101,8 @@ function sample(ms: number, data: Partial<TelemetryEvent> = {}, seconds = dt) {
       index: Math.floor(ms / 500),
       phase: (ms % 500) / 500,
       bar_phase: (ms % 2000) / 2000,
-      is_downbeat: ms % 2000 === 0
+      is_downbeat: ms % 2000 === 0,
+      is_phrase: ms % 16000 === 0
     },
     ...data
   }

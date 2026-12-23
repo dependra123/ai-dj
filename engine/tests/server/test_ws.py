@@ -21,7 +21,7 @@ def telemetry(engine_ms: float) -> TelemetryEvent:
         {
             "type": "telemetry", "engine_ms": engine_ms, "audible_at_ms": engine_ms, "bands": [0.5] * 16,
             "bass": 0, "mid": 0, "high": 0, "rms": 0, "onset": 0,
-            "beat": {"index": 0, "phase": 0, "bar_phase": 0, "is_downbeat": True},
+            "beat": {"index": 0, "phase": 0, "bar_phase": 0, "is_downbeat": True, "is_phrase": True},
             "bpm": 90, "energy": 0, "crossfade": 0, "transition": None,
         }
     )  # fmt: skip

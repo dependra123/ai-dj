@@ -216,6 +216,7 @@ def telemetry() -> None:
                 "phase": unit(phase),
                 "bar_phase": unit((beat % 4 + phase) / 4),
                 "is_downbeat": beat % 4 == 0,
+                "is_phrase": beat % 32 == 0,
             },
             "bpm": BPM,
             "energy": unit(song),

@@ -468,13 +468,18 @@
         },
         "is_downbeat": {
           "type": "boolean"
+        },
+        "is_phrase": {
+          "type": "boolean",
+          "description": "True during the first beat of a phrase (usually 8 bars)"
         }
       },
       "required": [
         "index",
         "phase",
         "bar_phase",
-        "is_downbeat"
+        "is_downbeat",
+        "is_phrase"
       ],
       "additionalProperties": false
     },

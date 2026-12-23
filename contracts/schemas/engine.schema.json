@@ -20,7 +20,8 @@
         "reverse_cymbal",
         "tape_stop",
         "vinyl",
-        "horn",
+        "rewind",
+        "glitch",
         "drum_bridge",
         "melodic_bridge"
       ]

@@ -52,6 +52,7 @@ def _parser() -> argparse.ArgumentParser:
 
     cmd = commands.add_parser("fxbank", help="AI effects bank")
     cmd.add_argument("action", choices=["build", "audition"])
+    cmd.add_argument("--small", action="store_true", help="only the 28-clip trial bank")
 
     cmd = commands.add_parser("serve", help="run the engine for the desktop app")
     cmd.add_argument("--port", type=int, default=0)
@@ -126,11 +127,11 @@ def run(args: argparse.Namespace) -> int:
 
             render_moves(args.a, args.b, config.out_dir / "moves")
         case "fxbank":
-            from dj.ai.fxbank import FxBank
+            from dj.ai.fxbank import FxBank, default_plan, small_plan
 
-            bank = FxBank(config.fxbank_dir)
+            bank = FxBank(config.fxbank_dir, sa3_python=config.sa3_python)
             if args.action == "build":
-                bank.build()
+                bank.build(small_plan() if args.small else default_plan())
             else:
                 bank.audition(config.out_dir / "fxbank.html")
     return 0

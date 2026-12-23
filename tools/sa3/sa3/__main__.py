@@ -55,6 +55,36 @@ def load_model(name: str):
     return StableAudioModel(model, config, "cpu", False)
 
 
+def generate(model, prompt: str, seconds: float, seed: int):
+    """(samples shaped (n, channels), peak before turning down).
+
+    StableAudioModel.generate clamps its output to full scale, which flattens loud booms and drum hits.
+    So keep what the decoder returned just before that, and turn it down instead.
+    """
+    from stable_audio_3 import model as official
+
+    original = official.sample_diffusion
+    decoded = []
+
+    def keep(*args, **kwargs):
+        decoded.append(original(*args, **kwargs))
+        return decoded[-1]
+
+    official.sample_diffusion = keep
+    try:
+        clamped = model.generate(
+            prompt=prompt, duration=seconds, seed=seed, sample_size=model.model_config["sample_size"]
+        )
+    finally:
+        official.sample_diffusion = original
+    samples = decoded[-1][0, :, : clamped.shape[-1]].float().numpy().T
+    peak = float(abs(samples).max())
+    ceiling = 10 ** (-1 / 20)
+    if peak > ceiling:
+        samples = samples * (ceiling / peak)
+    return samples, peak
+
+
 def main() -> None:
     args = parse_args()
     started = time.perf_counter()
@@ -63,20 +93,8 @@ def main() -> None:
 
     model = load_model(args.model)
     loaded = time.perf_counter()
-    audio = model.generate(
-        prompt=args.prompt,
-        duration=args.seconds,
-        seed=args.seed,
-        sample_size=model.model_config["sample_size"],
-    )
+    samples, peak = generate(model, args.prompt, args.seconds, args.seed)
     done = time.perf_counter()
-
-    samples = audio[0].numpy().T
-    # The model can hit full scale; pull the peak to -1 dBFS so the file never clips.
-    peak = float(abs(samples).max())
-    ceiling = 10 ** (-1 / 20)
-    if peak > ceiling:
-        samples = samples * (ceiling / peak)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     rate = model.model.sample_rate

@@ -37,7 +37,6 @@ const REFRAME_S = 0.25
 const MAX_DT = 0.1
 const BEATS_PER_TURN = 64
 // Replace this fallback with beat.is_phrase when the engine publishes it.
-const isPhraseStart = (frame: Frame) => frame.beatIndex % 32 === 0
 const QUICK_GLIDE_S = 0.4
 const PUNCH_S = 0.12
 const FLASH_S = 0.08
@@ -745,7 +744,7 @@ export class VizStage implements VizContext {
     const { params: p } = this
     this.beatGlow = p.beatFlash * (frame.downbeat ? 1 : 0.5)
     if (!frame.downbeat) return
-    this.punch = isPhraseStart(frame) ? p.punchPhrase : p.punch
+    this.punch = frame.phrase ? p.punchPhrase : p.punch
     if (energy > DOWNBEAT_BURST_ENERGY) this.burstBeats = 0
   }
 }

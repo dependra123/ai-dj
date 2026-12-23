@@ -16,13 +16,13 @@ const fixture = readFileSync(
 function play(fps: number, endMs: number, leadMs = 40, startMs = 105) {
   const sampler = new TelemetrySampler()
   const step = 1000 / fps
-  const beats: { ms: number; down: boolean }[] = []
+  const beats: { ms: number; down: boolean; phrase: boolean }[] = []
   const onsets: number[] = []
   let turned = 0
   for (let ms = startMs; ms < endMs; ms += step) {
     const heard = fixture.filter((s) => s.engine_ms <= ms + leadMs).slice(-64)
     const frame = sampler.at(heard, ms, step / 1000)
-    if (frame.beat) beats.push({ ms, down: frame.downbeat })
+    if (frame.beat) beats.push({ ms, down: frame.downbeat, phrase: frame.phrase })
     if (frame.onset) onsets.push(ms)
     turned += frame.beatDelta
   }
@@ -39,6 +39,12 @@ test.each([180, 144, 60, 37])('at %i fps every beat lands on the first frame aft
     expect(down).toBe((i + 1) % 4 === 0)
   })
   expect(onsets.length).toBeGreaterThanOrEqual(16)
+})
+
+test.each([40, -30])('only the first beat of a phrase is a phrase start, samples %i ms early', (leadMs) => {
+  const { beats } = play(60, 17_900, leadMs)
+  expect(beats).toHaveLength(35)
+  expect(beats.flatMap(({ phrase }, i) => (phrase ? [i + 1] : []))).toEqual([32])
 })
 
 test('beats stay on time when telemetry arrives after the sound', () => {

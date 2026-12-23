@@ -69,7 +69,7 @@ dj.engine.Engine(config)
     .state() -> AppState
     .engine_ms() -> float   .output_latency_ms: float   .sample_rate: int      # the one clock behind every engine_ms on the wire
     .start() .stop() .play() .pause() .skip() .lock(bool)
-    .queue(track_id, at: "next"|"end") .set_chaos(0..3) .go_crazy()
+    .queue(track_id, at: "next"|"end", source="auto"|"request", votes=0) .set_votes(track_id, votes) .set_chaos(0..3) .go_crazy()
     .plan(PlannedTransition) .nudge_grid(track_id, offset_s, downbeat_index)
     # lock(True): stay on this song until its last safe phrase start. skip() still works
     # queue() and nudge_grid() raise LookupError for an unknown track
@@ -79,8 +79,10 @@ dj.ai.fxbank.FxBank(cache_dir)
     .pick(kind, bars, bpm, camelot: str | None, seed) -> FxRender
 FxClip   { id, kind, model: sa3-small-sfx|sa3-small-music|acestep, prompt, seed, duration_s, sample_rate,
            hit_at_s, pitched: bool, camelot?, bpm?, lufs, path }
-                                                          # kind: riser|downlifter|impact|sweep|reverse_cymbal|tape_stop|vinyl|horn|drum_bridge|melodic_bridge
+                                                          # kind: riser|downlifter|impact|sweep|reverse_cymbal|tape_stop|vinyl|rewind|glitch|drum_bridge|melodic_bridge
 FxRender { audio_path, start_offset_s, hit_at_s, stretch_ratio, semitones }   # engine aligns hit_at_s to the target downbeat
+                                                          # pick() has already stretched, shifted and turned the file down: don't apply them again
+                                                          # LookupError when nothing fits; may take a second, so call it ahead of time
 dj.ai.bridges.request(bpm, camelot, bars, energy, deadline_s) -> BridgeJob   # acestep.cpp; .result() -> FxRender | None on miss
 dj.engine.transitions.REGISTRY: dict[str, Transition]     # Transition{name, tier, min_bars, render(ctx) -> RenderPlan}
 dj.engine.render_offline(a, b, transition, out_wav)       # phase 2 blend and test harness
@@ -114,7 +116,7 @@ clock       {engine_ms, output_latency_ms, deck_a, deck_b}       # 1 Hz, for syn
 telemetry   {engine_ms, audible_at_ms,                           # 60 Hz
              bands: float[16],                                   # log-spaced 30 Hz..16 kHz, 0..1, pre-smoothing
              bass, mid, high, rms, onset,                        # 0..1; onset = normalized spectral flux
-             beat: {index, phase, bar_phase, is_downbeat},       # phase 0..1 within beat
+             beat: {index, phase, bar_phase, is_downbeat, is_phrase},   # phase 0..1 within beat
              bpm, energy, crossfade,                             # crossfade 0 = deck A only, 1 = deck B only
              transition: {name, tier, progress} | null}
 now_playing {deck, track, analysis_summary, palette, vibe, cover_url}

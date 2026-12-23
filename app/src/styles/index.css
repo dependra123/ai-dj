@@ -1,19 +1,264 @@
-/* Scaffold styles. Job F replaces them. */
+@import './layout.css';
+@import './drawer.css';
+
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #5fd6e6;
+}
+@property --accent-2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #d8fbff;
+}
+@property --accent-glow {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #7fe9f5;
+}
+
 :root {
   --bg: #07080b;
+  --surface: #0e1015;
+  --surface-2: #151821;
+  --border: #232734;
+  --text: #e8eaf0;
+  --text-dim: #8b90a0;
+  --danger: #ff4d5e;
+  --ok: #3ddc97;
+  --radius: 14px;
+  --blur: 20px;
+  --glass: rgba(14, 16, 21, 0.62);
   color-scheme: dark;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    400 clamp(13px, 0.88vw, 16px)/1.45 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+* {
+  box-sizing: border-box;
 }
 html,
 body,
-#root {
+#root,
+.shell,
+.chrome {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: var(--bg);
 }
+.shell {
+  transition:
+    --accent 600ms ease,
+    --accent-2 600ms ease,
+    --accent-glow 600ms ease;
+  accent-color: var(--accent);
+}
+.chrome {
+  --wash: color-mix(in oklab, var(--accent) 13%, transparent);
+  position: relative;
+  pointer-events: none;
+  transition: opacity 200ms ease-out;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+}
+.chrome .glass,
 .title-bar {
-  position: fixed;
-  inset: 0 0 auto;
-  height: 36px;
-  -webkit-app-region: drag;
+  pointer-events: auto;
+}
+.quiet .chrome {
+  opacity: 0;
+  pointer-events: none;
+}
+
+h1,
+h2,
+h3,
+p,
+ol {
+  margin: 0;
+  padding: 0;
+}
+h1,
+h2,
+h3,
+strong,
+b {
+  font-weight: 600;
+}
+h1 {
+  font-size: clamp(20px, 1.5vw, 26px);
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+h2 {
+  font-size: 1.24rem;
+  letter-spacing: -0.025em;
+}
+h3 {
+  font-size: 1.06rem;
+}
+p {
+  color: var(--text-dim);
+}
+small,
+.eyebrow {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.mono,
+.votes {
+  font:
+    400 0.9rem/1.4 'JetBrains Mono',
+    monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition:
+    background-color 180ms ease-out,
+    color 180ms ease-out,
+    transform 150ms ease-out;
+  min-height: 36px;
+}
+button,
+select,
+input[type='checkbox'] {
+  cursor: pointer;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 36px;
+  padding: 0 10px;
+  white-space: nowrap;
+  background: transparent;
+  font-weight: 600;
+}
+button[aria-label]:has(> svg:only-child) {
+  padding: 0 8px;
+}
+button svg,
+.failure svg {
+  flex: none;
+  width: 1.32rem;
+  height: 1.32rem;
+  stroke-width: 1.8;
+}
+button.surface {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+button:enabled:hover {
+  background-color: #ffffff10;
+  color: white;
+}
+button:enabled:active {
+  transform: scale(0.97);
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.transport button[aria-disabled='true']:enabled {
+  cursor: progress;
+}
+button[aria-pressed='true'],
+button[aria-expanded='true'] {
+  background: var(--wash);
+  color: var(--accent);
+}
+button.primary,
+button.primary:enabled:hover,
+button.play,
+button.play:enabled:hover {
+  color: var(--bg);
+  background: var(--accent);
+}
+button.primary:enabled:hover {
+  background: var(--accent-2);
+}
+button.play {
+  background: var(--text);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+}
+button.play svg {
+  width: 20px;
+  height: 20px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+[role='alert'] {
+  color: color-mix(in oklab, var(--danger) 65%, white);
+}
+.glass {
+  background: var(--glass);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(var(--blur));
+  box-shadow:
+    0 10px 32px #0003,
+    inset 0 1px #ffffff04;
+}
+.row,
+.stack {
+  display: flex;
+  gap: 10px;
+}
+.row {
+  align-items: center;
+  justify-content: space-between;
+}
+.stack {
+  flex-direction: column;
+}
+.grow {
+  min-width: 0;
+  flex: 1;
+}
+.cut {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.wrap {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell,
+  .chrome,
+  .chrome *,
+  .shell button {
+    animation: none;
+    transition: none;
+  }
+  .pulse {
+    display: none;
+  }
 }

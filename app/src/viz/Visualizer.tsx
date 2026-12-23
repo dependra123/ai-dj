@@ -1,68 +1,76 @@
-import { useEffect, useRef } from 'react'
-import * as THREE from 'three'
+import { useEffect, useRef, useState } from 'react'
 import { engineClient } from '../shared/engine-client'
+import { DevPanel } from './DevPanel'
+import { VizStage } from './stage'
+// Job I's effects register themselves on import. The glob is fine with the folder being empty.
+import.meta.glob('./events/index.ts', { eager: true })
 
-/** Scaffold orb: a rotating wireframe sphere tinted by the current palette. Job G replaces it. */
-export function Visualizer() {
+declare global {
+  interface Window {
+    /** The mounted stage, for scripts and the console in development. */
+    __viz?: VizStage
+  }
+}
+
+export interface VisualizerProps {
+  /** Auto steps with the frame rate. Anything else is a manual override. */
+  quality?: 'Auto' | 'Low' | 'Medium' | 'High' | 'Ultra'
+  /** Show the blurred cover behind the orb. */
+  backgroundCover?: boolean
+  /** Hold the particles still and drop pulses and flashes. Left out, the system setting decides. */
+  reducedMotion?: boolean
+  /** The panels are hidden, so the orb may fill the window. Left out, it follows page full screen. */
+  expanded?: boolean
+}
+
+/** Fills its parent. Everything per frame happens in VizStage, outside React. */
+export function Visualizer({
+  quality = 'Auto',
+  backgroundCover = true,
+  reducedMotion,
+  expanded
+}: VisualizerProps) {
   const host = useRef<HTMLDivElement>(null)
+  const stage = useRef<VizStage | null>(null)
+  const [inspected, inspect] = useState<VizStage | null>(null)
 
   useEffect(() => {
-    const parent = host.current
-    if (!parent) return
-    const client = engineClient()
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-    renderer.setPixelRatio(window.devicePixelRatio)
-    renderer.setClearColor('#07080B')
-    parent.append(renderer.domElement)
-
-    const scene = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 20)
-    camera.position.z = 3.6
-    const geometry = new THREE.IcosahedronGeometry(1, 6)
-    const material = new THREE.MeshBasicMaterial({ color: '#5FD6E6', wireframe: true })
-    const orb = new THREE.Mesh(geometry, material)
-    scene.add(orb)
-
-    const target = new THREE.Color('#5FD6E6')
-    const setPalette = () => {
-      const colors = client.store.getState().nowPlaying?.palette.colors
-      target.set(colors?.find((c) => c.role === 'core')?.hex ?? '#5FD6E6')
-    }
-    setPalette()
-    const stopStore = client.store.subscribe(setPalette)
-
-    const resize = new ResizeObserver(() => {
-      const { clientWidth: width, clientHeight: height } = parent
-      if (!width || !height) return
-      renderer.setSize(width, height)
-      camera.aspect = width / height
-      camera.updateProjectionMatrix()
-    })
-    resize.observe(parent)
-
-    let last = performance.now()
-    renderer.setAnimationLoop((now) => {
-      const dt = Math.min(0.1, (now - last) / 1000)
-      last = now
-      const ease = 1 - Math.exp(-dt / 0.15)
-      orb.rotation.y += dt * 0.4
-      orb.rotation.x += dt * 0.1
-      const size = 1 + 0.12 * (client.telemetry.current?.bass ?? 0)
-      orb.scale.setScalar(orb.scale.x + (size - orb.scale.x) * ease)
-      material.color.lerp(target, ease)
-      renderer.render(scene, camera)
-    })
-
+    if (!host.current) return
+    const mounted = new VizStage(host.current, engineClient())
+    stage.current = mounted
+    if (import.meta.env.DEV) window.__viz = mounted
     return () => {
-      renderer.setAnimationLoop(null)
-      resize.disconnect()
-      stopStore()
-      geometry.dispose()
-      material.dispose()
-      renderer.dispose()
-      renderer.domElement.remove()
+      stage.current = null
+      if (import.meta.env.DEV && window.__viz === mounted) delete window.__viz
+      mounted.dispose()
     }
   }, [])
 
-  return <div ref={host} style={{ position: 'fixed', inset: 0 }} />
+  // After the mount effect, so it also sets up a fresh stage. Changes never rebuild the renderer.
+  useEffect(() => {
+    stage.current?.setOptions({
+      quality: quality.toLowerCase() as Lowercase<typeof quality>,
+      cover: backgroundCover,
+      reducedMotion: reducedMotion ?? null,
+      expanded: expanded ?? null
+    })
+  }, [quality, backgroundCover, reducedMotion, expanded])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.shiftKey && event.code === 'KeyV') {
+        event.preventDefault()
+        inspect((open) => (open ? null : stage.current))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <>
+      <div ref={host} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
+      {inspected && <DevPanel stage={inspected} />}
+    </>
+  )
 }

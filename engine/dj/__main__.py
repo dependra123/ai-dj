@@ -67,9 +67,8 @@ def run(args: argparse.Namespace) -> int:
             from dj.files import iter_audio_files
 
             targets = iter_audio_files(args.target) if args.target.is_dir() else [args.target]
-            for path in targets:
-                result = analysis.analyze(path, force=args.force)
-                print(f"{result.bpm:6.1f}  {result.key.camelot:>3}  {path.name}")
+            results = analysis.analyze_many(targets, force=args.force)
+            return 1 if any(r.error for r in results) else 0
         case "blend":
             from dj.engine import render_offline
 
@@ -85,10 +84,9 @@ def run(args: argparse.Namespace) -> int:
                 return 1
             print(Library(config.db_path).scan(folder).model_dump_json(indent=2))
         case "match-playlist":
-            from dj.brain import import_playlist, match_playlist
+            from dj.brain.cli import match_command
 
-            report = match_playlist(import_playlist(args.playlist).playlist_id)
-            print(report.model_dump_json(indent=2))
+            return match_command(args.playlist)
         case "palette":
             from dj.art import write_report
 

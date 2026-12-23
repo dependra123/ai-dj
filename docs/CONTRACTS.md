@@ -15,7 +15,7 @@ Analysis     { track_id, version, bpm, bpm_confidence,
                vocal_spans: [{start, end}], vocal_free: [{start, end}],
                vocal_confidence,                            # low until spans come from the vocal stem
                key: {camelot, name, confidence}, loudness_lufs, gain_db_to_target,
-               grid_override?: {offset_s, downbeat_index} }
+               grid_override?: {offset_s, downbeat_index} }  # downbeat_index: the beat where a bar and an 8-bar phrase start
 Stems        { track_id, drums, bass, vocals, other }       # paths to 44.1k FLAC, may be null until stem pass
 CoverArt     { track_id, source: embedded|folder|none, path, sha1, width, height }
 Palette      { track_id, colors: [{hex, oklab:[L,a,b], weight, role}], is_monochrome }

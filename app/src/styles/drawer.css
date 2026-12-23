@@ -1,0 +1,155 @@
+.drawer {
+  position: absolute;
+  right: 0;
+  top: calc(var(--tools) + var(--gap));
+  bottom: var(--base);
+  width: var(--drawer);
+  display: flex;
+  flex-direction: column;
+  animation: arrive 180ms ease-out;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+.drawer-head {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.drawer-head nav {
+  display: flex;
+  gap: 2px;
+}
+.drawer-head nav button {
+  padding-inline: 9px;
+}
+.drawer-head h2 {
+  padding-left: 6px;
+}
+.drawer-body {
+  padding: 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  min-height: 0;
+}
+.drawer .drawer-body {
+  gap: 20px;
+}
+.drawer-body > * {
+  flex-shrink: 0;
+}
+.drawer-body section,
+.drawer-body > .library + form {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+}
+.drawer .path,
+.message .path {
+  font-size: 0.92rem;
+  max-height: 6em;
+  overflow: auto;
+}
+.drawer p,
+.entry .grow span {
+  font-size: 0.94rem;
+}
+.entry {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.entry .grow span,
+.entry .mono {
+  color: var(--text-dim);
+}
+.votes {
+  color: var(--accent);
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.results {
+  max-height: 26vh;
+  overflow: auto;
+  padding: 4px;
+}
+.results .row {
+  gap: 4px;
+}
+.review {
+  background: var(--surface-2);
+  padding: 12px;
+  border-radius: 10px;
+}
+.review p {
+  margin-top: 4px;
+}
+.review .row {
+  margin-top: 10px;
+}
+.review .row button {
+  flex: 1;
+}
+.review .row button:first-child {
+  color: var(--accent);
+  background: var(--wash);
+}
+.qr {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.qr img {
+  width: 164px;
+  background: white;
+  border: 8px solid white;
+  border-radius: 10px;
+  image-rendering: pixelated;
+}
+.drawer .eyebrow {
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+input:not([type='checkbox']),
+select {
+  padding: 8px 10px;
+  background: var(--bg);
+  border-color: var(--border);
+  min-width: 0;
+}
+input:not([type='checkbox']) {
+  width: 100%;
+}
+input[type='checkbox'] {
+  width: 18px;
+  margin: 0;
+}
+input::placeholder {
+  color: var(--text-dim);
+}
+dialog {
+  pointer-events: auto;
+  width: 360px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 22px;
+  box-shadow: 0 20px 60px #0007;
+}
+dialog::backdrop {
+  background: #07080b99;
+  backdrop-filter: blur(6px);
+}
+dialog > p {
+  margin: 10px 0 20px;
+}
+dialog .primary {
+  margin-top: 10px;
+}
+dialog input {
+  font-family: 'JetBrains Mono', monospace;
+}

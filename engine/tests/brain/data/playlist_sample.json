@@ -1,0 +1,443 @@
+{
+ "id": "PLsample0000",
+ "title": "Sample night",
+ "privacy": "PUBLIC",
+ "trackCount": 23,
+ "tracks": [
+  {
+   "videoId": "v00",
+   "title": "In My Feelings",
+   "artists": [
+    {
+     "name": "Drake",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Scorpion",
+    "id": null
+   },
+   "duration": "3:38",
+   "duration_seconds": 218,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v01",
+   "title": "High Fashion (feat. Mustard)",
+   "artists": [
+    {
+     "name": "Roddy Ricch",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Please Excuse Me for Being Antisocial",
+    "id": null
+   },
+   "duration": "3:40",
+   "duration_seconds": 220,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v02",
+   "title": "Die Hard",
+   "artists": [
+    {
+     "name": "Kendrick Lamar",
+     "id": null
+    },
+    {
+     "name": "Blxst",
+     "id": null
+    },
+    {
+     "name": "Amanda Reifer",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Mr. Morale & The Big Steppers",
+    "id": null
+   },
+   "duration": "3:59",
+   "duration_seconds": 239,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v03",
+   "title": "The Motto (feat. Lil Wayne) [Explicit]",
+   "artists": [
+    {
+     "name": "Drake",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Take Care",
+    "id": null
+   },
+   "duration": "3:02",
+   "duration_seconds": 182,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v04",
+   "title": "Hello (feat. A Boogie wit da Hoodie)",
+   "artists": [
+    {
+     "name": "Pop Smoke",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Shoot For The Stars Aim For The Moon",
+    "id": null
+   },
+   "duration": "3:11",
+   "duration_seconds": 191,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v05",
+   "title": "Favorite Lie",
+   "artists": [
+    {
+     "name": "Lil Tecca",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "DOPAMINE",
+    "id": null
+   },
+   "duration": "2:49",
+   "duration_seconds": 169,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v06",
+   "title": "So Good",
+   "artists": [
+    {
+     "name": "Jhene Aiko",
+     "id": null
+    },
+    {
+     "name": "Kendrick Lamar",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Westside Whimsy",
+    "id": null
+   },
+   "duration": "3:57",
+   "duration_seconds": 237,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v07",
+   "title": "2 MUCH $",
+   "artists": [
+    {
+     "name": "Don Toliver",
+     "id": null
+    },
+    {
+     "name": "THE-DREAM",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "NITROUS",
+    "id": null
+   },
+   "duration": "3:06",
+   "duration_seconds": 186,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v08",
+   "title": "reincarnated",
+   "artists": [
+    {
+     "name": "Kendrick Lamar",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "GNX",
+    "id": null
+   },
+   "duration": "4:36",
+   "duration_seconds": 276,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v09",
+   "title": "Just a Lil Bit - Remastered 2015",
+   "artists": [
+    {
+     "name": "50 Cent",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "The Massacre",
+    "id": null
+   },
+   "duration": "3:58",
+   "duration_seconds": 238,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v10",
+   "title": "Praise The Lord (Da Shine) (feat. Skepta)",
+   "artists": [
+    {
+     "name": "ASAP Rocky",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "TESTING",
+    "id": null
+   },
+   "duration": "3:25",
+   "duration_seconds": 205,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v11",
+   "title": "So Easy (To Fall In Love)",
+   "artists": [
+    {
+     "name": "Olivia Dean",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "The Art of Loving",
+    "id": null
+   },
+   "duration": "2:49",
+   "duration_seconds": 169,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v12",
+   "title": "Heartless",
+   "artists": [
+    {
+     "name": "Ye",
+     "id": null
+    },
+    {
+     "name": "Kanye West",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "808s & Heartbreak",
+    "id": null
+   },
+   "duration": "3:31",
+   "duration_seconds": 211,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v13",
+   "title": "Dark Thoughts",
+   "artists": [
+    {
+     "name": "Lil Tecca",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "DOPAMINE",
+    "id": null
+   },
+   "duration": "2:17",
+   "duration_seconds": 137,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v14",
+   "title": "VOGUE",
+   "artists": [
+    {
+     "name": "Don Toliver",
+     "id": null
+    },
+    {
+     "name": "Tame Impala",
+     "id": null
+    },
+    {
+     "name": "FKA twigs",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "NITROUS",
+    "id": null
+   },
+   "duration": "3:08",
+   "duration_seconds": 188,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v15",
+   "title": "FREAKED OUT",
+   "artists": [
+    {
+     "name": "Fat Papi",
+     "id": null
+    },
+    {
+     "name": "prodshushy",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "FREAKED OUT",
+    "id": null
+   },
+   "duration": "2:38",
+   "duration_seconds": 158,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v16",
+   "title": "KEHLANI (Remix)",
+   "artists": [
+    {
+     "name": "Jordan Adetunji",
+     "id": null
+    },
+    {
+     "name": "Kehlani",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "KEHLANI (REMIX)",
+    "id": null
+   },
+   "duration": "3:00",
+   "duration_seconds": 180,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v17",
+   "title": "Going Bad (feat. Drake)",
+   "artists": [
+    {
+     "name": "Meek Mill",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Championships",
+    "id": null
+   },
+   "duration": "3:01",
+   "duration_seconds": 181,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v18",
+   "title": "DIE TRYING",
+   "artists": [
+    {
+     "name": "PARTYNEXTDOOR",
+     "id": null
+    },
+    {
+     "name": "Drake",
+     "id": null
+    },
+    {
+     "name": "Yebba",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "$ome $exy $ongs 4 U",
+    "id": null
+   },
+   "duration": "3:15",
+   "duration_seconds": 195,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v19",
+   "title": "Mood Swings (feat. Lil Tjay)",
+   "artists": [
+    {
+     "name": "Pop Smoke",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Shoot For The Stars Aim For The Moon",
+    "id": null
+   },
+   "duration": "3:33",
+   "duration_seconds": 213,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v20",
+   "title": "SICKO MODE",
+   "artists": [
+    {
+     "name": "Travis Scott",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "ASTROWORLD",
+    "id": null
+   },
+   "duration": "5:12",
+   "duration_seconds": 312,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v21",
+   "title": "Die For You",
+   "artists": [
+    {
+     "name": "The Weeknd",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "Starboy",
+    "id": null
+   },
+   "duration": "4:20",
+   "duration_seconds": 260,
+   "isAvailable": true
+  },
+  {
+   "videoId": "v22",
+   "title": "Hello",
+   "artists": [
+    {
+     "name": "Adele",
+     "id": null
+    }
+   ],
+   "album": {
+    "name": "25",
+    "id": null
+   },
+   "duration": "4:55",
+   "duration_seconds": 295,
+   "isAvailable": true
+  }
+ ]
+}

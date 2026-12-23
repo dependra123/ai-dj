@@ -152,6 +152,30 @@ Nothing is pitch shifted. Every vocal laid over another song's beat ranks 1st of
 | 2:16 | Hello; DIE TRYING's hook over it from 2:28 | 👂 |
 | 2:45 | 2 MUCH $'s own breakdown into the last drop at 2:53 | 👂 |
 
+## Sample 9: the 12 new songs (Dec 23)
+
+In Da Club, Rack City, The Motto, DIE TRYING, Passionfruit, The Box, No Idea, For The Night and VOGUE, 96 to 129 BPM.
+Every voice starts and stops at a breath, except the end of the Motto line at 1:26 (15 dB down, not 20). Nothing is pitch
+shifted. A separate agent reviewed the first version from the sound alone; the listener hasn't heard it yet, so everything
+is 👂.
+
+| Found by the review | Cause | Fix |
+|---|---|---|
+| About 1 s of near silence at 1:01, 3:35 and 3:52 | The original songs stop there and only the voice carries on. Without the voice, the stop is a hole | Hats, claps and an echo carry it, or a complete line is sung over it |
+| Music sounds underwater at 1:33 | Passionfruit's own verse is only kick and bass. Its keys stop | Its keys and hats from four bars earlier are looped on top |
+| The climb at 2:28 loses energy | The old song faded out while the tempo rose | The old song stays up; hats and claps grow |
+| The same hook plays twice in 45 s | The same lines were used for the tease and for the drop | The tease uses a verse |
+| The Rack City drop is smaller on a phone | Nearly all of it is below 100 Hz | Bass 2 dB down, drums and melody 4 dB up |
+
+**What to build into the app**
+1. Before a voice is taken off a song, look at the drums, bass and melody that stay. If they are all quiet for more than half a beat, that
+   stretch needs something on top or another section.
+2. Check the level above 300 Hz too, not only the total. A phone plays nothing else.
+3. Never use the same lines twice within a few minutes.
+4. A climb needs one thing that grows. Rising tempo alone sounds like it drags.
+5. The beat finder counted hi-hats as beats in 4 of 32 songs (No Idea, For The Night, goosebumps, Rack City). Building this
+   sample showed it; the app is fixed and those songs are measured again.
+
 ## For the app
 
 | Need | Where | Job |

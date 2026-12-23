@@ -45,6 +45,12 @@ const SWAP_GLIDE_S = 1.2
 /** Simplex noise repeats every 144.5 along (1,1,1), so wrapping there never shows. */
 const FLOW_WRAP = 144.5
 const CALIBRATE_FRAMES = 30
+/** A frame this long, and at least three refreshes, is a hitch. */
+const HITCH_MS = 50
+/** The catch-up frames after a hitch come faster than the display refreshes, so they aren't counted. */
+const HITCH_SKIP = 10
+/** Slower frames must last this long before they count as the display's rate, past when Auto steps down. */
+const REFRESH_RISE_MS = 15_000
 const CLOCK_REWIND_MS = 250
 const DOWNBEAT_BURST_ENERGY = 0.7
 const KNOWN_LOOKS = 8
@@ -114,6 +120,8 @@ export class VizStage implements VizContext {
   private wasExpanded = false
   private readonly calibration = new Float64Array(CALIBRATE_FRAMES)
   private samples = 0
+  private skip = 0
+  private slowMs = 0
   private time = 0
   private punch = 0
   private beatGlow = 0
@@ -523,20 +531,10 @@ export class VizStage implements VizContext {
       this.screenWidth = screen.width
       this.screenHeight = screen.height
       this.screenLeft = left
-      this.samples = 0
+      this.samples = this.skip = this.slowMs = stats.refreshMs = 0
     }
-    // Estimate the refresh interval while drawing. Prefer the faster frames over missed vsyncs.
-    // A slow start can hide the real rate, so keep watching for a clearly faster one.
-    this.calibration[this.samples++ % CALIBRATE_FRAMES] = interval
-    if (this.samples === 1) stats.refreshMs = stats.frameMs = clamp(interval, 1000 / 360, 1000 / 60)
-    if (this.samples % CALIBRATE_FRAMES === 0) {
-      this.calibration.sort()
-      const measured = this.calibration[Math.floor(CALIBRATE_FRAMES / 4)]!
-      if (this.samples === CALIBRATE_FRAMES || measured < stats.refreshMs * 0.8) {
-        stats.refreshMs = measured
-        this.governor.reset()
-      }
-    }
+    if (!stats.refreshMs) stats.refreshMs = stats.frameMs = clamp(interval, 1000 / 360, 1000 / 60)
+    else this.estimateRefresh(interval)
     stats.frameMs = lerp(stats.frameMs, interval, 0.05)
     stats.fps = 1000 / stats.frameMs
     stats.gpuMs = this.timer.ms
@@ -545,6 +543,32 @@ export class VizStage implements VizContext {
     if (!level) return
     this.applyQuality(level)
     this.last = Math.max(now, performance.now())
+  }
+
+  /** The median of recent frames, which jitter can't pull down the way a low percentile can. */
+  private estimateRefresh(interval: number): void {
+    const { stats } = this
+    if (interval > Math.max(HITCH_MS, stats.refreshMs * 3)) {
+      this.skip = HITCH_SKIP
+      return
+    }
+    if (this.skip) {
+      this.skip--
+      return
+    }
+    this.calibration[this.samples++ % CALIBRATE_FRAMES] = interval
+    if (this.samples % CALIBRATE_FRAMES) return
+    let total = 0
+    for (const ms of this.calibration) total += ms
+    this.calibration.sort()
+    // No display here refreshes below 60 Hz, so a slower median is the machine's doing.
+    const median = clamp(this.calibration[CALIBRATE_FRAMES / 2]!, 1000 / 360, 1000 / 60)
+    this.slowMs = median > stats.refreshMs * 1.05 ? this.slowMs + total : 0
+    const faster = median < stats.refreshMs * 0.8
+    if (this.samples !== CALIBRATE_FRAMES && !faster && this.slowMs < REFRESH_RISE_MS) return
+    this.slowMs = 0
+    stats.refreshMs = median
+    this.governor.reset()
   }
 
   private applyQuality(level: Quality): void {

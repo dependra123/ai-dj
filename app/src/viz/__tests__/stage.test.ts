@@ -318,6 +318,53 @@ test('the refresh estimate drops when a slow start speeds up', () => {
   expect(stage.stats.refreshMs).toBeCloseTo(1000 / 180)
 })
 
+/** Frame intervals straight into the loop, starting from the finest level a 640x480 window allows. */
+function frames(intervals: number[]) {
+  let now = stage['last']
+  for (const ms of intervals) stage['tick']((now += ms))
+}
+const repeat = (ms: number, seconds: number) => Array<number>(Math.ceil((seconds * 1000) / ms)).fill(ms)
+const FAST = 1000 / 180
+
+test('10% jitter while calibrating at 180 Hz keeps the quality', () => {
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+  stage['last'] = 0
+  const start = stage.quality
+  // Evenly spread from -10% to +10%.
+  frames(Array.from({ length: 30 }, (_, i) => FAST * (0.9 + 0.2 * (((i * 7) % 30) / 29))))
+  frames(repeat(FAST, 20))
+  expect(stage.quality).toBe(start)
+  expect(stage.stats.refreshMs).toBeGreaterThan(FAST * 0.97)
+})
+
+test('a hitch and its catch-up frames keep the quality', () => {
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+  stage['last'] = 0
+  const start = stage.quality
+  frames(repeat(FAST, 5))
+  frames([166, ...Array<number>(8).fill(4)])
+  frames(repeat(FAST, 20))
+  expect(stage.quality).toBe(start)
+  expect(stage.stats.refreshMs).toBeCloseTo(FAST)
+})
+
+test.each([20, 1000 / 30, 70])('a machine slowed to %f ms frames still drops', (ms) => {
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+  stage['last'] = 0
+  frames(repeat(FAST, 3))
+  frames(repeat(ms, 12))
+  expect(stage.quality).toBe('low')
+})
+
+test('an estimate that came out too fast rises again', () => {
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+  stage['last'] = 0
+  frames(repeat(4, 2))
+  expect(stage.stats.refreshMs).toBeCloseTo(4)
+  frames(repeat(FAST, 17))
+  expect(stage.stats.refreshMs).toBeCloseTo(FAST)
+})
+
 const blend = { name: 'bass_swap', tier: 'clean', progress: 0.7 } as const
 test('joins a blend without a start event using next_up', () => {
   client.store.setState({ nextUp: next })

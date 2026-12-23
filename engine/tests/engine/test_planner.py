@@ -1,10 +1,12 @@
 import random
+from dataclasses import replace
 
 import pytest
 from click_songs import click_song
 
 from dj.contracts import PlannedTransition
 from dj.engine import planner
+from dj.engine.dsp import SR
 from dj.engine.transitions import REGISTRY, TransitionContext
 
 NO_STEMS = (frozenset(), frozenset())
@@ -208,11 +210,11 @@ def test_missing_words_use_stems_then_padded_spans_then_zero(monkeypatch):
     levels[8:2500] = [100] * 2492
     monkeypatch.setattr(stems, "stem_levels", lambda tid: {"vocals": levels} if tid == b.id else {})
     a = click_song(100, 150, vocals=[(3, 15)])
-    assert choose(a, b).ctx.in_.cue_s == 0
+    assert choose(a, b).ctx.in_.cue_s == b.analysis.downbeats[0]
     monkeypatch.setattr(stems, "stem_levels", lambda tid: {})
-    assert choose(a, b).ctx.in_.cue_s == 0
+    assert choose(a, b).ctx.in_.cue_s == b.analysis.downbeats[0]
     b = click_song(98, 150, tid=b.id, confidence=0.3, vocals=[(0.58, 130)])
-    assert choose(a, b).ctx.in_.cue_s == 0
+    assert choose(a, b).ctx.in_.cue_s == b.analysis.downbeats[0]
 
 
 def test_no_double_voice_without_incoming_lyrics(monkeypatch):
@@ -294,3 +296,238 @@ def test_tricks_are_offered_when_only_the_last_resort_is_left(monkeypatch):
     broken = {(n, a.id, b.id) for n in REGISTRY if n not in ("trial", "last_line")}
     assert choose(a, b, broken=broken).name == "last_line"
     assert choose(a, b, broken=broken, wild=lambda *_: ("trial", "asked")).name == "trial"
+
+
+def quiet_intro(until=40.0):
+    """Opens 20 dB down, like the slow slide into Mood Swings."""
+    song = click_song(130, 200, tid="b" * 16, tone=300.0)
+    song.audio[: round(until * SR)] *= 0.1
+    return song
+
+
+@pytest.mark.parametrize("name", ["echo_out", "filter_fade", "drop_on_1", "last_line"])
+def test_a_quiet_opening_gives_way_to_a_fuller_one(name):
+    old = click_song(100, 200, tone=200.0)
+    others = {(n, old.id, "b" * 16) for n in REGISTRY if n != name}
+    assert choose(old, quiet_intro(), broken=others).ctx.in_.cue_s >= 39.9
+    assert choose(old, quiet_intro(0), broken=others).ctx.in_.cue_s < 1
+    old.audio[:] *= 0.1  # nothing sinks, but a fuller start is still the better one
+    assert choose(old, quiet_intro(), broken=others).ctx.in_.cue_s >= 39.9
+
+
+SPLIT = (frozenset(("drums", "bass", "vocals", "other")),) * 2
+
+
+def sung(tid, lines, seconds=200.0):
+    """A voice at full level inside the lines, silent between them."""
+    from dj.analysis import lyrics
+
+    voice = [0] * round(seconds * lyrics.RATE)
+    for start, end in lines:
+        first, last = round(start * lyrics.RATE), round(end * lyrics.RATE)
+        voice[first:last] = [100] * (last - first)
+    return lyrics.Lyrics(
+        version=1, track_id=tid, model="test", duration_s=seconds, words=[], unknown=[], lines=[], notes=[],
+        voice=voice,
+    )  # fmt: skip
+
+
+def every_phrase_cut(monkeypatch, drums=lambda s: 90, late_s=3.0):
+    """A new song whose lines all run over the phrase starts and end late_s after them."""
+    from dj.analysis import stems
+
+    bar = 4 * 60 / 98
+    old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, tid="b" * 16)
+    lines = [(0.0, 0.5 + late_s)]
+    for i in range(1, 10):
+        at = 0.5 + i * 8 * bar
+        lines += [(lines[-1][1] + 0.5, at - 3), (at - 2.5, at + late_s)]
+    words = {new.id: sung(new.id, lines), old.id: None}
+    monkeypatch.setattr(planner.lyrics, "voice_map", lambda tid: words[tid])
+    rate = stems.LEVEL_RATE
+    levels = {"drums": [drums(i / rate) for i in range(200 * rate)], "bass": [90] * 200 * rate,
+              "other": [90] * 200 * rate, "vocals": [90] * 200 * rate}  # fmt: skip
+    monkeypatch.setattr(stems, "stem_levels", lambda tid: levels)
+    return old, new, words[new.id], bar
+
+
+CUTS = ("echo_out", "filter_fade", "drop_on_1", "last_line")
+
+
+@pytest.mark.parametrize("name", CUTS)
+def test_a_line_over_the_phrase_start_is_muted_until_the_next_line(monkeypatch, name):
+    """The entry stays on the phrase. The voice comes in where a line begins, never inside a word."""
+    old, new, words, bar = every_phrase_cut(monkeypatch)
+    others = {(n, old.id, new.id) for n in REGISTRY if n != name}
+    plan = PlannedTransition(
+        from_id=old.id, to_id=new.id, transition=name, out_at_s=77, in_at_s=0.5 + 8 * bar, bars=8,
+        stretch_ratio=1, tier="clean", reason="brain",
+    )  # fmt: skip
+    choice = choose(old, new, broken=others, plan=plan, stems=SPLIT)
+    ctx, made = choice.ctx, REGISTRY[choice.name].render(choice.ctx)
+    assert choice.name == name and "its voice waits" in choice.reason
+    phrase = (ctx.in_.cue_s - 0.5) / (8 * bar)
+    assert phrase == pytest.approx(round(phrase), abs=1e-3)
+    assert 0 < ctx.voice_beat <= 32
+    heard = [c for c in made.clips if c.deck == "b" and c.source in ("mix", "vocals") and not c.fn]
+    enters = ctx.in_.cue_s + heard[0].src * 60 / 98
+    assert words.finished(enters) and not words.quiet(enters + 0.12, 0.02)  # right before the voice
+    start = heard[0].at
+    for stem in ("drums", "bass", "other"):  # and the music is whole until then
+        bed = next(c for c in made.clips if c.deck == "b" and c.source == stem and not c.fn)
+        assert bed.at == pytest.approx(made.land) and bed.at + bed.beats == pytest.approx(start)
+
+
+def test_no_muted_entry_without_a_full_beat_or_stems_or_a_line_within_8_bars(monkeypatch):
+    def muted(old, new, stems=SPLIT):
+        others = {(n, old.id, new.id) for n in REGISTRY if n != "echo_out"}
+        plan = PlannedTransition(
+            from_id=old.id, to_id=new.id, transition="echo_out", out_at_s=77, in_at_s=0.5 + 8 * bar, bars=1,
+            stretch_ratio=1, tier="clean", reason="brain",
+        )  # fmt: skip
+        choice = choose(old, new, stems=stems, broken=others, plan=plan)
+        return isinstance(choice, str) or choice.ctx.voice_beat > 0
+
+    old, new, _, bar = every_phrase_cut(monkeypatch)
+    assert muted(old, new) and not muted(old, new, NO_STEMS)
+    # A thin beat needs the old drums over it, and they only go on for four bars.
+    thin = every_phrase_cut(monkeypatch, drums=lambda s: 5)[:2]
+    assert muted(*thin) and not muted(*thin, (frozenset(), SPLIT[1]))
+    assert not muted(*every_phrase_cut(monkeypatch, drums=lambda s: 5, late_s=12.0)[:2])
+    assert muted(*every_phrase_cut(monkeypatch, late_s=12.0)[:2])
+    old, new, *_ = every_phrase_cut(monkeypatch)
+    long = sung(new.id, [(0.0, 190.0)])
+    monkeypatch.setattr(planner.lyrics, "voice_map", lambda tid: long if tid == new.id else None)
+    assert not muted(old, new)
+
+
+def test_a_bar_inside_a_phrase_is_only_for_the_last_resort(monkeypatch):
+    old, new, words, bar = every_phrase_cut(monkeypatch, drums=lambda s: 90)
+    others = {(n, old.id, new.id) for n in REGISTRY if n != "last_line"}
+
+    def off(choice):
+        phrases = (choice.ctx.in_.cue_s - 0.5) / (8 * bar)
+        return choice.ctx.in_.cue_s > 0 and abs(phrases - round(phrases)) > 0.01
+
+    assert not off(choose(old, new, broken=others, stems=SPLIT))
+    # A break after the third bar, with room to come in.
+    lines = [(0.0, 0.5 + 3 * bar - 0.4), (0.5 + 3 * bar + 0.1, 199.0)]
+    late = sung(new.id, lines)
+    monkeypatch.setattr(planner.lyrics, "voice_map", lambda tid: late if tid == new.id else None)
+    choice = choose(old, new, broken=others, stems=SPLIT, any_bar=True)
+    assert off(choice) and "a bar inside a phrase" in choice.reason
+
+
+def test_no_clean_move_more_than_twice_in_six_changes():
+    songs = click_song(100, 200, tid="a" * 16), click_song(98, 200, tid="b" * 16)
+    others = {(n, songs[0].id, songs[1].id) for n in ("bass_swap", "drop_on_4")}
+    recent = []
+    for _ in range(14):
+        recent.append(choose(*songs, recent=recent, broken=others).name)
+    assert max(recent[i : i + 6].count(n) for i in range(9) for n in recent) == 2
+    # With nothing else left it may still play.
+    only = {(n, songs[0].id, songs[1].id) for n in REGISTRY if n != "echo_out"}
+    assert choose(*songs, recent=["echo_out"] * 3, broken=only).name == "echo_out"
+
+
+def test_a_change_does_not_leave_just_before_the_hook(monkeypatch):
+    old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, tid="b" * 16)
+    names = {(n, old.id, new.id) for n in REGISTRY if n != "drop_on_1"}
+    free = choose(old, new, broken=names).ctx.out.cue_s
+    monkeypatch.setattr(planner.points, "hook_starts", lambda _: [free])
+    assert abs(choose(old, new, broken=names).ctx.out.cue_s - free) > 5
+
+
+def test_title_lines_start_where_their_line_does():
+    from dj.analysis.lyrics import Word
+    from dj.engine.points import title_lines
+
+    words = sung("a" * 16, [(1.0, 3.0), (3.5, 5.0)])
+    said = [("Well", 1.0), ("now", 2.0), ("Red", 3.5), ("shoes,", 4.2)]
+    words.words.extend(Word(text=t, start=s, end=s + 0.6, confidence=1) for t, s in said)
+    assert title_lines(words, "03 - Red Shoes (feat. Someone)") == [pytest.approx(3.5, abs=0.05)]
+    assert title_lines(words, "Blue") == [] and title_lines(None, "Red Shoes") == []
+
+
+@pytest.mark.parametrize("stems", [NO_STEMS, SPLIT])
+@pytest.mark.parametrize("name", CUTS)
+def test_a_song_never_enters_at_its_start_when_that_is_not_a_bar_line(monkeypatch, name, stems):
+    """Heartless: no phrase start on a breath, so it came in at 0.0 s, 1.4 beats off the bar."""
+    from dj.analysis import stems as store
+
+    old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, first=0.86, tid="b" * 16)
+    long = sung(new.id, [(0.2, 199.0)])
+    monkeypatch.setattr(planner.lyrics, "voice_map", lambda tid: long if tid == new.id else None)
+    monkeypatch.setattr(store, "stem_levels", lambda tid: {n: [90] * 9000 for n in store.NAMES})
+    others = {(n, old.id, new.id) for n in REGISTRY if n != name}
+    plan = PlannedTransition(
+        from_id=old.id, to_id=new.id, transition=name, out_at_s=77, in_at_s=0.0, bars=8, stretch_ratio=1,
+        tier="clean", reason="brain",
+    )  # fmt: skip
+    for brain in (plan, None):
+        entry = choose(old, new, broken=others, plan=brain, stems=stems).ctx.in_.cue_s
+        assert min(abs(entry - p) for p in planner.points.phrase_starts(new.analysis)) < 1e-6
+
+
+def test_a_song_whose_first_bar_is_at_its_start_may_enter_there():
+    old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, first=0.0, tid="b" * 16)
+    others = {(n, old.id, new.id) for n in REGISTRY if n != "echo_out"}
+    assert choose(old, new, broken=others).ctx.in_.cue_s == 0
+
+
+def test_no_pickup_drop_into_a_thin_opening():
+    """Hello into The Box: right on the pickup, and 10 dB quieter for the next bars."""
+    old = click_song(100, 200, tid="a" * 16, tone=200.0)
+    pickup = click_song(130, 200, first=15.3, vocals=[(15.05, 18.0)], tone=300.0, tid="b" * 16)
+    assert choose(old, pickup).name == "drop_on_4"
+    pickup.audio[: round(25 * SR)] *= 0.4
+    assert choose(old, pickup).name != "drop_on_4"
+
+
+@pytest.mark.parametrize("thin", [False, True])
+def test_old_drums_play_until_the_voice_when_the_new_beat_is_thin(monkeypatch, thin):
+    old, new, _, bar = every_phrase_cut(monkeypatch, drums=lambda s: 5 if thin and s > 1 else 90, late_s=6.0)
+    others = {(n, old.id, new.id) for n in REGISTRY if n != "echo_out"}
+    plan = PlannedTransition(
+        from_id=old.id, to_id=new.id, transition="echo_out", out_at_s=77, in_at_s=0.5 + 8 * bar, bars=1,
+        stretch_ratio=1, tier="clean", reason="brain",
+    )  # fmt: skip
+    ctx = choose(old, new, stems=SPLIT, broken=others, plan=plan).ctx
+    made = REGISTRY["echo_out"].render(ctx)
+    voice = made.land + ctx.voice_beat
+    assert ctx.voice_beat > 4
+    until = max(c.at + c.beats for c in made.clips if c.deck == "a" and c.source == "drums")
+    assert until >= voice if thin else until == made.land + 4
+
+
+def test_a_fade_leaves_before_the_old_song_sinks(monkeypatch):
+    """Rack City: its own breakdown sat in the last two bars of the filter."""
+    old, new = click_song(120, 200, tid="a" * 16, tone=200.0), click_song(118, 200, tid="b" * 16, tone=300.0)
+    others = {(n, old.id, new.id) for n in REGISTRY if n != "filter_fade"}
+    first = choose(old, new, broken=others).ctx.out.cue_s
+    old.audio[round(first * SR) : round((first + 4) * SR)] *= 0.3
+    assert choose(old, new, broken=others).ctx.out.cue_s != first
+
+
+def test_the_wait_for_the_voice_is_counted_in_the_measured_tempo(monkeypatch):
+    """Dark Thoughts: the song's average tempo is a bit off here, and the voice came on in the next word."""
+    old, new, _, _ = every_phrase_cut(monkeypatch, drums=lambda s: 90, late_s=6.0)
+    others = {(n, old.id, new.id) for n in REGISTRY if n != "echo_out"}
+    before = choose(old, new, stems=SPLIT, broken=others).ctx
+    waits = before.voice_beat * 60 / before.in_.bpm
+    assert waits > 0
+    new = replace(new, analysis=new.analysis.model_copy(update={"bpm": new.analysis.bpm * 1.01}))
+    after = choose(old, new, stems=SPLIT, broken=others).ctx
+    assert after.in_.cue_s == before.in_.cue_s
+    assert after.voice_beat * 60 / after.in_.bpm == pytest.approx(waits, abs=0.002)
+
+
+def test_a_fault_in_the_old_song_rules_out_every_way_in_from_there():
+    old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, tid="b" * 16)
+    others = {(n, old.id, new.id) for n in REGISTRY if n != "echo_out"}
+    first = choose(old, new, broken=others).ctx
+    out_s, in_s = round(first.out.cue_s, 2), round(first.in_.cue_s, 2)
+    again = choose(old, new, broken=others, spent={("echo_out", out_s, in_s)}).ctx
+    assert (round(again.out.cue_s, 2), round(again.in_.cue_s, 2)) != (out_s, in_s)
+    moved = choose(old, new, broken=others, spent={("echo_out", out_s, planner.ANY_WAY)}).ctx
+    assert round(moved.out.cue_s, 2) != out_s

@@ -254,6 +254,7 @@ class StemStore:
         self.gains: dict[str, float] = {}
         self._held: dict[tuple[str, str, float], np.ndarray] = {}  # oldest use first
         self._lock = threading.Lock()  # never touched by the audio callback or the render thread
+        self._loading: dict[tuple[str, str, float], threading.Lock] = {}  # so each is decoded once
 
     @property
     def held_bytes(self) -> int:
@@ -277,9 +278,19 @@ class StemStore:
             if key in self._held:
                 self._held[key] = self._held.pop(key)
                 return self._held[key]
+            mine = self._loading.setdefault(key, threading.Lock())
+        with mine:
+            with self._lock:
+                if key in self._held:  # another clip got it while this one waited
+                    return self._held[key]
             audio = read_audio(self.config.track_cache(tid) / "stems" / f"{name}.flac")
             audio *= np.float32(key[2])
             audio.flags.writeable = False
+            return self._hold(key, audio)
+
+    def _hold(self, key: tuple[str, str, float], audio: np.ndarray) -> np.ndarray:
+        with self._lock:
+            self._loading.pop(key, None)
             while self._held and self.held_bytes + audio.nbytes > self.limit:
                 del self._held[next(iter(self._held))]
             if self.active and audio.nbytes <= self.limit:

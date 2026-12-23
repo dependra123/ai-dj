@@ -17,6 +17,7 @@ A job edits only its paths, plus new files in `docs/handoff/` and `docs/contract
 | L Effects bank (wave 2) | `engine/dj/ai/fxbank/`, `engine/tests/ai/fxbank/`, `tools/sa3/` |
 | M Mix planner (wave 2, after H and L) | `engine/dj/mixplan/`, `engine/tests/mixplan/` |
 | N Favourites (wave 2, after M) | `engine/dj/brain/ratings.py`, `engine/dj/server/ratings.py`, `app/src/ui/Favourites.tsx`, and their tests |
+| V Better voices (wave 2, asked for on Dec 23) | `tools/separator/`, `engine/dj/analysis/voices.py`, `engine/tests/analysis/test_voices.py` |
 | J AI layer (wave 3) | `engine/dj/ai/` except `fxbank/`, `engine/tests/ai/` except `fxbank/`, `tools/acestep/` |
 | K Packaging (wave 3) | `build/`, `app/electron-builder.yml`, `engine/dj.spec` |
 

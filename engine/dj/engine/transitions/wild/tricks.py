@@ -22,66 +22,89 @@ from dj.engine.transitions.wild.build import Builder, cut_tempo, glide_tempo
 from dj.engine.transitions.wild.keys import clash, scale
 from dj.engine.transitions.wild.song import Part
 
-SLIP_ROLL = (1.0, *(0.5,) * 2, *(0.25,) * 4, *(0.125,) * 8)  # beats: a bar that gets denser and denser
-ROLL_GAIN = {1.0: 0.9, 0.5: 0.75, 0.25: 0.55, 0.125: 0.42}  # the same hit twice as often is louder
+# Sizes in beats of the same hit, a bar at a time: denser and denser.
+ROLLS = {
+    4: (1.0, *(0.5,) * 2, *(0.25,) * 4, *(0.125,) * 8),
+    8: (*(1.0,) * 2, *(0.5,) * 4, *(0.25,) * 8, *(0.125,) * 16),
+}
+ROLL_GAIN = {1.0: 1.6, 0.5: 1.5, 0.25: 1.35, 0.125: 1.2}  # over kick and bass, level as it gets denser
 
 
 class BeatRepeat(WildMove):
-    """Clean drop on the phrase, then a 1/2 and 1/4 beat repeat before a bar line that resolves on it."""
+    """The old song's last bars catch on one beat, repeated denser and denser, and the last hit is the drop.
+
+    Its kick and bass play on under the roll, so the repeat carries the change.
+    """
 
     name = "beat_repeat"
     tier: Tier = "spicy"
+    min_bars = 6
 
     def choose(self, a: Part, b: Part, ctx: TransitionContext, dice: random.Random) -> Choice | None:
-        ways, fold = exits(a, ctx.bars, early=2.5), b.side.fold
-        best: tuple[float, float, float, bool] | None = None
-        for src in b.phrases(-32 * fold, 96 * fold):
-            voice_from = b.voice_in(src)
-            if voice_from is None or voice_from >= src + 8 * fold or not b.strong(src):
-                continue
-            for roll in (16.0, 32.0):
-                end = src + roll * fold
-                if end + 8 * fold > b.length or b.bed(end - 4 * fold, end) < 0.3:
+        drop = b.landing()
+        if drop is None:
+            return None
+        best: tuple[float, Settings] | None = None
+        for way in exits(a, ctx.bars - 2, early=8.0, late=0.1):
+            for roll in ROLLS:
+                begin, land = way.land, way.land + roll
+                # Kick and bass under it: from right here, or a fuller bar a little back.
+                groove = max(
+                    (begin - back for back in range(0, 17, BAR)),
+                    key=lambda g: (min(a.plays("drums", g, g + BAR), a.plays("bass", g, g + BAR), 0.6), g),
+                )  # fmt: skip
+                if min(a.plays("drums", groove, groove + BAR), a.plays("bass", groove, groove + BAR)) < 0.3:
                     continue
-                # The voice runs on over the roll. Best where a chop wouldn't have hurt it either.
-                clean = b.safe(end) and b.between_words(end - BAR * fold)
-                cost = abs(src) / 48 + (0.0 if clean else 1.0) + 0.3 * dice.random()
+                # The beat to catch: drums and melody both in it, here or a few bars back.
+                hits = [begin - back for back in range(0, 17, BAR)]
+                hit = max(hits, key=lambda h: (
+                    min(a.plays("drums", h, h + 0.5), a.plays("other", h, h + 1), 0.7), h))  # fmt: skip
+                strength = min(a.plays("drums", hit, hit + 0.5), a.plays("other", hit, hit + 1))
+                if strength < 0.3:
+                    continue
+                # Never louder than the music it grows out of: a groove or hit from a fuller bar comes down.
+                caps = [
+                    1.4 * a.plays(stem, begin - 8, begin) / max(a.plays(stem, at, at + size), 0.01)
+                    for stem, at, size in (("drums", groove, BAR), ("bass", groove, BAR), ("other", hit, 1))
+                ]
+                bed = round(min(1.0, max(caps[:2])), 2)
+                lift = min(1.5, max(1.0, 0.8 / strength), max(caps[0], caps[2]))
+                if bed < 0.5 or lift < 0.5:
+                    continue
+                cost = way.cost + (0.0 if roll == 8 else 0.6)
                 if best is None or cost < best[0]:
-                    best = cost, src, roll, clean
-        if best is None or not ways:
-            return None
-        cost, src, roll, clean = best
-        entry = covered_cut_settings(a, b, ctx, src)
-        if entry["voice_end"] is None:
-            return None
-        under = b.words is not None and b.words.level(b.time(end - BAR * fold), b.time(end)) >= 0.35
-        return rate(ways[0].cost + cost), {**entry, "roll": roll, "voice_under": under}
+                    best = cost, {
+                        "land": land, "roll": roll, "hit": hit, "groove": groove,
+                        "lift": round(lift, 2), "bed": bed, "voice_end": way.line.end,
+                        "last": way.line.last, "src": drop[0], "voice_from": drop[1],
+                        "snare_bar": b.best_bar("drums", 0, 64),
+                    }  # fmt: skip
+        return (rate(best[0]), best[1]) if best else None
 
     def build(self, m: Builder, s: Settings) -> RenderPlan:
         land, roll = s["land"], s["roll"]
-        covered_entry(m, s)
-        m.clips.pop()  # the open end of the new song: it gets the roll in it
-        fold, begin = m.fold("b"), land + roll - BAR
-        first = s["voice_from"]
-        swap = land + (first - s["src"]) / fold
-        src = s["src"] + (roll - BAR) * fold
-        m.add("b", swap, begin - swap, first)
-        stems = ("drums", "other")
-        # Bass and kick run on under it.
-        m.add("b", begin, BAR, src, source="bass")
-        m.add("b", begin, BAR, src, source="drums", sweeps=(Sweep("lpf", ((begin, 180.0),)),))
+        begin = land - roll
+        m.old_song(s["voice_end"], begin)
+        m.throw("a", s["last"], s["voice_end"], begin + 3 - s["voice_end"])
+        for bar in range(roll // BAR):
+            at = begin + bar * BAR
+            level = ((at, s.get("bed", 1.0)),)
+            m.add("a", at, BAR, s["groove"], source="bass", gain=level)
+            m.add("a", at, BAR, s["groove"], source="drums", gain=level,
+                  sweeps=(Sweep("lpf", ((at, 180.0),)),))  # fmt: skip
         at = begin
-        for size in SLIP_ROLL:
-            for stem in stems:
-                m.add("b", at, size, src, source=stem, gain=((at, ROLL_GAIN[size]),),
+        for size in ROLLS[roll]:
+            for stem in ("drums", "other"):
+                m.add("a", at, size, s["hit"], source=stem, gain=((at, ROLL_GAIN[size] * s["lift"]),),
                       low_db=((at, -18.0),))  # fmt: skip
             at += size
-        if s["voice_under"]:
-            m.add("b", begin, BAR, src, source="vocals")
-        m.cue("stutter", begin, BAR, {"beats": 0.5})
-        tail = land + roll + 2 * BAR
-        m.add("b", land + roll, 2 * BAR, s["src"] + roll * fold)
-        return m.plan(land, tail, "drop on the phrase, then a beat repeat")
+        for stem in ("drums", "other"):  # and the hit it was all leading to
+            m.add("a", land, 1, s["hit"], source=stem, gain=((land, 0.8), (land + 1, 0.0)),
+                  low_db=((land, -18.0),), follow=False)  # fmt: skip
+        m.cue("stutter", begin, roll, {"beats": 0.5})
+        m.snares(land, s["snare_bar"])
+        tail = m.new_song(land, s["src"], s["voice_from"])
+        return m.plan(land, tail, "a beat repeat on the old song that lands on the drop")
 
 
 class TitleEcho(WildMove):
@@ -120,7 +143,8 @@ class Stutter(WildMove):
         way = ways[0]
         # The roll needs a beat under it: the old drums here, or a fuller bar of them from before.
         bars = [way.land - BAR * back for back in range(9)]
-        full = next((s for s in bars if a.steady("drums", s, s + BAR) >= 0.45), None)
+        full = next((s for s in bars
+                     if a.steady("drums", s, s + BAR) >= 0.45 and a.plays("bass", s, s + BAR) >= 0.3), None)
         if full is None:
             return None
         return rate(way.cost, 0.8), {
@@ -134,8 +158,9 @@ class Stutter(WildMove):
         m.old_song(s["voice_end"], start)
         length = s["voice_end"] - s["last"]
         at, whole = start, land - math.ceil(length * 4 - 0.2) / 4
+        longest = max(0.25, min(1.0, math.floor(length * 4 + 0.4) / 4))  # no silence between two of them
         while at < whole - 1e-6:
-            size = 1.0 if whole - at > 2 else 0.5 if whole - at > 1 else 0.25
+            size = min(longest, 1.0 if whole - at > 2 else 0.5 if whole - at > 1 else 0.25, whole - at)
             m.add(
                 "a", at, min(size, length), s["last"], source="vocals", gain=((at, 1.25),),
                 low_db=((at, -12.0),),
@@ -147,7 +172,8 @@ class Stutter(WildMove):
         m.cue("stutter", start, BAR, {"beats": 1.0})
         m.add("a", start, BAR, s["drum_bar"], source="drums", gain=((start, 1.0), (land, 0.9)),
               sweeps=(Sweep("hpf", ((start, 40.0), (land, 160.0))),))  # fmt: skip
-        m.add("a", start, BAR, start, source="other", gain=((start, 0.9), (land, 0.5)))
+        m.add("a", start, BAR, start, source="other", gain=((start, 0.9), (land, 0.7)))
+        m.add("a", start, BAR, s["drum_bar"], source="bass", gain=((start, 1.0), (land, 0.9)))
         m.snares(land, s["snare_bar"])
         tail = m.new_song(land, s["src"], s["voice_from"])
         return m.plan(land, tail, "the last word rolls into the drop")
@@ -166,8 +192,9 @@ class _Platter(WildMove):
         if not ways or drop is None:
             return None
         way = min(ways, key=lambda w: w.cost - 0.4 * (w.land - w.line.end))
-        if a.bed(way.land - 4, way.land) < 0.25:
-            return None  # nothing playing to stop
+        spun = way.land - self.beats, way.land
+        if a.steady("drums", way.land - 4, way.land) < 0.45 or a.plays("bass", *spun) < 0.35:
+            return None  # the groove has to go on under it, or it is slow down, stop, start again
         return rate(way.cost - 0.4 * (way.land - way.line.end), 0.8), {
             "land": way.land, "voice_end": way.line.end, "last": way.line.last, "src": drop[0],
             "voice_from": drop[1], "snare_bar": b.best_bar("drums", 0, 64),

@@ -15,6 +15,7 @@ import numpy as np
 
 from dj.analysis import lyrics
 from dj.analysis.stems import CHROMA_RATE, pitch_classes, pitch_rank
+from dj.engine import points
 from dj.engine.dsp import SR
 from dj.engine.grid import BAR
 from dj.engine.mixdown import Rendered, StemLoader, mixdown
@@ -30,6 +31,17 @@ ON = 0.15  # a clip under this gain isn't heard
 HEARD_DB = -34.0  # a layer this far under the music still counts as audible
 HOLE_DB = -30.0
 LEAST_HOLE_S = 0.3
+THIN_DB = 9.0  # a voice held back takes 3 to 7 dB with it over a full beat
+GONE_S = 0.4  # 15 dB under the original for this long is a gap, whatever the bass does
+ROLL_DB, ROLL_BASS_DB = 6.0, 9.0  # a roll may top the two bars before it by this much
+LAST_DB = 9.0  # and so may the last beat before the drop, against the old song left alone
+OPEN = frozenset(("fake_drop", "reverse_swell", "tone_play"))  # they empty the old song on purpose
+# Tricks that may not thin the old song out before the drop.
+# In fake_drop and reverse_swell the dip is the point.
+KEEPS_LEVEL = frozenset((
+    "backspin", "vinyl_brake", "title_echo", "stutter",
+    "vocal_handover", "tempo_jump", "tone_play", "house_flip", "beat_repeat",
+))  # fmt: skip
 DIP_DB = 7.0  # the approved parts of sample 6 stay under this
 STEP_DB = 8.0
 LEAVE_DB = 3.5  # sample 6 at 1:03, which was heard as a cut, fell 3 to 6 dB for 0.6 s after limiting
@@ -132,8 +144,8 @@ def _edges(
         return any(abs(at - p - (i - j) * STEP) < 0.1 and chopped(p) for j, p in recent)
 
     for i, at in starts:
-        if not words.safe(at, 0.05) and not chopped(at):
-            what = f"{deck} starts without a breath at {at:.2f}s"
+        if not (words.finished(at, 0.07) if deck == "b" else words.safe(at, 0.05)) and not chopped(at):
+            what = f"{deck} starts inside a line at {at:.2f}s"
             found.append(Problem(1, tempo.beat(zero + i * STEP), what))
     for i, at in stops:
         # A chop may stop inside a word when it goes straight back to the start of it (a repeat).
@@ -216,6 +228,151 @@ def holes(made: Rendered, old: np.ndarray, new: np.ndarray) -> list[Problem]:
     return found
 
 
+def losses(
+    made: Rendered, old: np.ndarray, new: np.ndarray, before: bool = True, split: bool = True
+) -> list[Problem]:  # fmt: skip
+    """What the mix lost against the two songs left alone: short gaps in the upper half that the bass hides,
+    and a slow fade over bars, which no single rest shows.
+
+    before: also look ahead of the drop. split: the old song has stems. Without them an echo rings alone
+    over its last beat, and nothing can play under it.
+    """
+    from scipy.signal import butter, sosfilt
+
+    tempo, land = made.tempo, made.land
+    zero = tempo.seconds(made.plan.start)
+    steady = not any(at > made.plan.land + 1e-6 for at, _ in made.plan.tempo)
+    parts = [("old", 0, land, slice_padded(old, made.a_from, land))] if before else []
+    if steady:  # on a moving tempo there is no same moment in the original
+        rest = len(made.audio) - land
+        parts.append(("new", land, len(made.audio), slice_padded(new, made.b_to - rest, rest)))
+    bands = {
+        "": None,
+        " above 300 Hz": butter(4, 300, "highpass", fs=SR, output="sos"),
+        " below 150 Hz": butter(4, 150, "lowpass", fs=SR, output="sos"),
+    }
+    found = []
+    for song, first, last, plain in parts:
+        bpm = tempo.bpm(made.plan.land - 0.5) if song == "old" else tempo.bpm_after(made.plan.land)
+        beat = 60 / bpm / STEP
+        for band, sos in bands.items():
+            pair = [x if sos is None else sosfilt(sos, x, axis=0) for x in (made.audio[first:last], plain)]
+            mix, own = (
+                np.square(x[: len(x) // HOP * HOP], dtype=np.float64).reshape(-1, HOP * 2).mean(axis=1) + 1e-9
+                for x in pair
+            )
+            if len(mix) < 2 * beat:
+                continue
+
+            def beat_at(i: int, start: int = first) -> float:
+                return tempo.beat(zero + start / SR + i * STEP)
+
+            def smooth(x: np.ndarray, size: int) -> np.ndarray:
+                total = np.cumsum(np.r_[0.0, x])
+                return (total[size:] - total[:-size]) / size
+
+            if band != " below 150 Hz" and (split or song == "new"):
+                gone = (smooth(mix, 5) < smooth(own, 5) / 32) & (smooth(own, 5) > np.percentile(own, 70) / 16)
+                for a, b in _runs(gone, round(GONE_S / STEP)):
+                    what = f"{(b - a) * STEP:.2f}s missing from the {song} song{band}"
+                    found.append(Problem(8, beat_at(a), what, (b - a) * STEP, beat_at(b)))
+            # The new song without its voice may be softer, but not empty for over a beat.
+            if song == "new" and band != " below 150 Hz" and len(mix) > 2 * beat:
+                size = round(beat)
+                less = 10 * np.log10(smooth(own, size) / smooth(mix, size))
+                less[smooth(own, size) < np.percentile(own, 70) / 16] = 0
+                for a, b in _runs(less > THIN_DB, size):
+                    what = f"{less[a:b].max():.0f} dB{band} lost for {(b - a) * STEP:.1f}s after the drop"
+                    found.append(Problem(8, beat_at(a), what, (b - a) * STEP, beat_at(b + size)))
+            bar = round(4 * beat)
+            if song == "old" and len(mix) > bar:
+                less = 10 * np.log10(smooth(own, bar) / smooth(mix, bar))
+                less[smooth(own, bar) < 10**-3.5] = 0
+                # A window is a bar long, so a run of one bar has lost two.
+                for a, b in _runs(less > (9 if band == " below 150 Hz" else 6), bar):
+                    what = f"{less[a:b].max():.0f} dB{band} lost over {(b - a) / bar + 1:.0f} bars"
+                    found.append(Problem(8, beat_at(a), what, (b - a) * STEP, beat_at(b + bar)))
+    return found
+
+
+def silences(made: Rendered, old: np.ndarray, new: np.ndarray, before: bool = True) -> list[Problem]:
+    """Near silence anywhere in the mix that its song doesn't have there. Taking a voice away uncovers these:
+    the beat rests for a moment, the next line fills the rest, and that line is muted.
+
+    before: also look ahead of the drop.
+    """
+    from scipy.signal import butter, sosfilt
+
+    zero, rate = made.tempo.seconds(made.plan.start), SR / HOP
+    size = len(made.audio)
+    parts = [(0, made.land, slice_padded(old, made.a_from, made.land))] if before else []
+    if any(at > made.plan.land + 1e-6 for at, _ in made.plan.tempo):  # the song isn't at its own speed there
+        where = np.interp(np.arange(made.land, size), np.arange(len(made.b.position_s)) * 256,
+                          made.b.position_s * SR).astype(int)  # fmt: skip
+        plain = new[np.clip(where, 0, len(new) - 1)]
+    else:
+        plain = slice_padded(new, made.b_to - (size - made.land), size - made.land)
+    parts.append((made.land, size, plain))
+    high = butter(4, 300, "highpass", fs=SR, output="sos")
+    found = []
+    for first, last, plain in parts:
+        for band in ("", " above 300 Hz"):
+            pair = [sosfilt(high, x, axis=0) if band else x for x in (made.audio[first:last], plain)]
+            mix, own = (
+                np.square(x[: len(x) // HOP * HOP], dtype=np.float64).reshape(-1, HOP * 2).mean(axis=1)
+                for x in pair
+            )
+            if len(own) < 5 or (usual := float(np.percentile(own, 75))) < 1e-7:
+                continue
+            quiet = np.convolve(mix, np.ones(5) / 5, "same") < usual / 160
+            for a, b in _runs(~quiet, 1):  # one tick doesn't end a silence
+                if b - a <= 3 and a > 0 and b < len(quiet):
+                    quiet[a:b] = True
+            for a, b in _runs(quiet, round((LEAST_HOLE_S - 0.03) * rate)):
+                if (own[a:b] > usual / 40).mean() > 0.1:
+                    long, at = (b - a) / rate, [zero + first / SR + i / rate for i in (a, b)]
+                    what = f"{long:.2f}s of silence{band} where the song plays on"
+                    found.append(Problem(8, made.tempo.beat(at[0]), what, long, made.tempo.beat(at[1])))
+    return found
+
+
+def sag_db(made: Rendered, old: np.ndarray) -> float:
+    """How far the music sinks just before the drop: the softest bar of the last two, and the last beat
+    with a bit of grace, against the four bars before them."""
+    beat = 60 / made.tempo.bpm(made.plan.land - 0.5) * SR
+    lead = slice_padded(old, made.a_from - round(6 * BAR * beat), round(6 * BAR * beat))
+    heard = np.concatenate((lead, made.audio[: made.land]))
+    return points.sag(heard, len(heard), beat)
+
+
+def roll_db(made: Rendered, old: np.ndarray, begin: float) -> tuple[float, float]:
+    """How much louder a roll from plan beat `begin` to the drop is than the two bars before it:
+    (all of it, only the bass)."""
+    from scipy.signal import butter, sosfilt
+
+    tempo = made.tempo
+    at = round((tempo.seconds(begin) - tempo.seconds(made.plan.start)) * SR)
+    size = round(2 * BAR * 60 / tempo.bpm(begin - 0.5) * SR)
+    lead = slice_padded(old, made.a_from - size, size)
+    heard = np.concatenate((lead, made.audio[: made.land]))
+    low = sosfilt(butter(4, 150, "lowpass", fs=SR, output="sos"), heard, axis=0)
+    full, bass = (
+        10 * np.log10(points.power(x[size + at :]) / points.power(x[at : size + at])) for x in (heard, low)
+    )
+    return float(full), float(bass)
+
+
+def sink_db(made: Rendered, old: np.ndarray, new: np.ndarray) -> float:
+    """How far the music sinks into a quiet opening. No single rest shows it: holes() sees softer music."""
+    beat = 60 / made.tempo.bpm_after(made.plan.land) * SR
+    size = round(2 * BAR * 60 / made.tempo.bpm(made.plan.land - 0.5) * SR)
+    at = made.a_from + made.land
+    left = len(made.audio) - made.land
+    rest = new[made.b_to : made.b_to + max(0, round(4 * BAR * beat) - left)]
+    opens = points.opening(np.concatenate((made.audio[made.land :], rest)), beat)
+    return float(10 * np.log10(points.power(old[max(0, at - size) : max(0, at)]) / opens))
+
+
 def carry_db(made: Rendered, outgoing: np.ndarray) -> float:
     """Audible carry from either deck, clear of the attack on the downbeat."""
     land = round(made.land / HOP)
@@ -276,6 +433,7 @@ class Fault:
     what: str
     weight: float
     carry: int = 0  # bars of old drums over the drop that would fill it
+    old: bool = False  # it is in the old song alone, so another way into the new one won't help
 
 
 def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarray,
@@ -300,22 +458,42 @@ def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarra
         return Fault("two basslines", 10)
     if carry_db(made, outgoing) < HEARD_DB:
         return Fault("nothing carries across the change", 5, 1)
+    # Without stems an echo rings alone over its last beats, and nothing can play under it.
+    if name not in OPEN and ctx.out.stems:
+        if (sag := sag_db(made, old)) > points.SAG_DB:
+            return Fault(f"sinks {sag:.0f} dB just before the drop", sag / 20, old=True)
+        if (lost := lost_db(made, old)) > LAST_DB:
+            return Fault(f"its last beat is {lost:.0f} dB down", lost / 20, old=True)
     if gaps := holes(made, old, new):
         late = [gap for gap in gaps if gap.until > made.plan.land + 0.5]
         # Old drums over the drop don't help a hole before it.
         bars = int(np.ceil((max(g.until for g in late) - made.plan.peak + 1) / BAR)) if late == gaps else 0
-        return Fault(gaps[0].what, sum(gap.seconds for gap in gaps), min(3, max(0, bars)))
-    if name in ("backspin", "vinyl_brake", "title_echo", "stutter") and lost_db(made, old) > 5:
+        seconds = sum(gap.seconds for gap in gaps)
+        return Fault(gaps[0].what, seconds, min(3, max(0, bars)), old=gaps[0].until < made.plan.land - 0.5)
+    if gone := losses(made, old, new, name not in OPEN, bool(ctx.out.stems)):
+        return Fault(gone[0].what, sum(p.seconds for p in gone), old=gone[0].until < made.plan.land - 0.5)
+    if quiet := silences(made, old, new, name not in OPEN):
+        return Fault(quiet[0].what, 2 * max(p.seconds for p in quiet), old=quiet[0].until < made.plan.land)
+    if name == "beat_repeat":
+        begin = next((c.at for c in made.plan.cues if c.name == "stutter"), None)
+        if begin is not None:
+            full, bass = roll_db(made, old, begin)
+            if full > ROLL_DB or bass > ROLL_BASS_DB:
+                return Fault(f"the roll is {full:.0f} dB over the music before it, its bass {bass:.0f}", 1)
+    if (sunk := sink_db(made, old, new)) > points.SOFT_DB:
+        return Fault(f"opens {sunk:.0f} dB under the old song", sunk / 20)
+    if name in KEEPS_LEVEL and lost_db(made, old) > 5:
         return Fault("the trick takes more than 5 dB away", 1)
-    lets_go = [c.at + c.beats for c in made.plan.cues if c.name == "stutter"]
-    if name == "beat_repeat" and any(abs(jump_db(made, at)) > 5 for at in (None, *lets_go)):
-        return Fault("level step over 5 dB", 1)
+    if name in ("beat_repeat", "stutter") and jump_db(made) < -5:
+        return Fault("the drop is weaker than the roll into it", 1)
     return None
 
 
 def check(plan: RenderPlan, ctx: TransitionContext, heard: Layers) -> list[Problem]:
     """Everything wrong with a mix, in order. Empty is a pass."""
     found = holes(heard.both, *heard.originals) if heard.originals else []
+    if heard.originals:
+        found += silences(heard.both, *heard.originals)
     tempo = heard.both.tempo
     zero = tempo.seconds(plan.start)
 

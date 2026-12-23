@@ -13,6 +13,7 @@ from dj.engine.transitions import (
     Clip,
     Echo,
     FxCue,
+    Lane,
     RenderPlan,
     Sweep,
     TransitionContext,
@@ -21,6 +22,7 @@ from dj.engine.transitions import (
 )
 
 KILL_DB = -36.0
+BACKING: tuple[Literal["drums", "bass", "other"], ...] = ("drums", "bass", "other")
 SWAP = 0.25  # beats a bass swap takes
 
 
@@ -59,11 +61,11 @@ class BassSwap:
             low_db=((swap - SWAP / 2, KILL_DB), (swap + SWAP / 2, 0.0)),
             mid_db=((0, -3.0), (swap, 0.0)),
         )  # fmt: skip
-        return RenderPlan(
+        return _voice_waits(ctx, RenderPlan(
             clips=(a, b),
             tempo=((0, ctx.out.bpm), (end, ctx.out.bpm), (back, ctx.in_bpm)),
             start=0, land=swap, peak=swap, end=end, tail_end=back,
-        )  # fmt: skip
+        ))  # fmt: skip
 
 
 def _tail(at: float, end: float) -> Echo:
@@ -105,6 +107,20 @@ def _steady(ctx: TransitionContext, options: list[float], beats: int) -> tuple[f
     return next(x for x in zip(options, levels, strict=True) if x[1] >= 0.7 * max(levels))
 
 
+def _groove(ctx: TransitionContext, stop: float, land: float, src: float) -> list[Clip]:
+    """The old drums from stop to land. Where they rest too much, their fullest beat over and over."""
+    level: Lane = ((stop, 0.95), (land, 0.85))
+    if _steady(ctx, [src], BAR)[1] >= 50 or not ctx.out.stems >= {"drums"}:
+        return [Clip("a", stop, land - stop, src, "drums", follow=False, gain=level)]
+    on = math.ceil(stop)
+    one, _ = _steady(ctx, [float(on - 1 - back) for back in range(32)], 1)
+    marks = [stop, *(float(b) for b in range(on, math.ceil(land)) if b > stop), land]
+    return [
+        Clip("a", at, until - at, one + at % 1, "drums", follow=False, gain=level)
+        for at, until in zip(marks, marks[1:], strict=False) if until - at > 1e-6
+    ]  # fmt: skip
+
+
 def thin_until(tid: str, cue_s: float, bpm: float, beats: int = 2 * BAR) -> int:
     """Bars until the song has no rest left in the first beats after an entry. 0 when it starts full."""
     from dj.analysis.stems import LEVEL_RATE, stem_levels
@@ -121,12 +137,85 @@ def thin_until(tid: str, cue_s: float, bpm: float, beats: int = 2 * BAR) -> int:
     return rests[-1] // (2 * BAR) + 1 if rests else 0
 
 
-def _carried(ctx: TransitionContext, plan: RenderPlan) -> RenderPlan:
-    """For a cut into the cue: old hits when the new song's opening alone would be a hole."""
-    return carry_drums(ctx, plan, max(ctx.carry, thin_until(ctx.in_.track_id, ctx.in_.cue_s, ctx.in_bpm)))
+def uncovers(tid: str, start_s: float, end_s: float) -> bool:
+    """Would taking the voice away here leave a rest open that it fills now?"""
+    from dj.analysis.stems import LEVEL_RATE, stem_levels
+
+    levels = stem_levels(tid)
+    if not {"drums", "bass", "other", "vocals"} <= set(levels):
+        return False
+    first, last = max(0, int(start_s * LEVEL_RATE)), math.ceil(end_s * LEVEL_RATE)
+    beds = [levels[name][first:last] for name in BACKING]
+    run: list[int] = []
+    for *bed, voice in (*zip(*beds, levels["vocals"][first:last], strict=False), (100, 100, 100, 0)):
+        if max(bed) <= 8:
+            run.append(voice)
+            continue
+        if len(run) >= 5 and max(run) > 12:  # a quarter of a second
+            return True
+        run = []
+    return False
 
 
-def carry_drums(ctx: TransitionContext, plan: RenderPlan, bars: int) -> RenderPlan:
+def full_beat(tid: str, start_s: float, bpm: float, beats: float) -> bool:
+    """Do drums and something else play all through this stretch, so that it stands without a voice?"""
+    from dj.analysis.stems import LEVEL_RATE, stem_levels
+
+    levels = stem_levels(tid)
+    if not {"drums", "bass", "other"} <= set(levels) or uncovers(tid, start_s, start_s + beats * 60 / bpm):
+        return False
+
+    def mean(name: str, first: int, last: int) -> float:
+        part = levels[name][first : last + 1]
+        return sum(part) / max(1, len(part))
+
+    def least(names: tuple[str, ...], size: int) -> float:
+        """The weakest piece of `size` beats, by the loudest of these stems in it."""
+        step = size * 60 / bpm
+        marks = [int((start_s + i * step) * LEVEL_RATE) for i in range(math.ceil(beats / size) + 1)]
+        return min(max(mean(n, a, b) for n in names) for a, b in zip(marks, marks[1:], strict=False))
+
+    return least(("drums",), BAR) >= 40 and least(BACKING, 1) >= 30 and least(("bass", "other"), BAR) >= 30
+
+
+def _carried(ctx: TransitionContext, plan: RenderPlan, always: bool = False) -> RenderPlan:
+    """For a cut into the cue: old hits when the new song's opening alone would be a hole.
+
+    always: a quieter bar of them in any case, so the beat runs through a stop.
+    """
+    bars = max(ctx.carry, thin_until(ctx.in_.track_id, ctx.in_.cue_s, ctx.in_bpm))
+    side = ctx.in_
+    if ctx.voice_beat > 0 and not full_beat(side.track_id, side.cue_s, side.bpm, ctx.voice_beat):
+        bars = max(bars, math.ceil(ctx.voice_beat / side.fold / BAR))  # until its voice is there
+    plan = carry_drums(ctx, plan, bars) if bars or not always else carry_drums(ctx, plan, 1, 0.55)
+    return _voice_waits(ctx, plan)
+
+
+def _voice_waits(ctx: TransitionContext, plan: RenderPlan) -> RenderPlan:
+    """The new song without its voice up to ctx.voice_beat, where its next line begins."""
+    if ctx.voice_beat <= 0 or not {"drums", "bass", "other"} <= ctx.in_.stems:
+        return plan
+    fold = ctx.in_.fold
+    clips: list[Clip] = []
+    tail = plan.tail_end
+    for clip in plan.clips:
+        if clip.deck != "b" or clip.source != "mix":
+            clips.append(clip)
+        elif clip.fn is not None:  # the swell is made of a piece that may have a word in it
+            clips.append(replace(clip, source="other"))
+        else:
+            enters = clip.at + (ctx.voice_beat - clip.src) / fold
+            end = clip.at + clip.beats
+            clips += [replace(clip, beats=min(enters, end) - clip.at, source=stem) for stem in BACKING]
+            if abs(end - plan.tail_end) < 1e-5:
+                tail = end = max(end, math.ceil(enters / BAR) * BAR + BAR)
+                clips[-3:] = [replace(c, beats=min(enters, end) - clip.at) for c in clips[-3:]]
+            if enters < end:
+                clips.append(replace(clip, at=enters, beats=end - enters, src=ctx.voice_beat))
+    return replace(plan, clips=tuple(clips), tail_end=tail)
+
+
+def carry_drums(ctx: TransitionContext, plan: RenderPlan, bars: int, level: float = 1.0) -> RenderPlan:
     """Old hits on the new beat for some bars after the drop, under the new song's own rests."""
     # The song that plays on, whichever clip it is.
     ends = [i for i, c in enumerate(plan.clips) if c.deck == "b" and c.source == "mix" and not c.fn
@@ -138,21 +227,25 @@ def carry_drums(ctx: TransitionContext, plan: RenderPlan, bars: int) -> RenderPl
     until = one + BAR * bars
     old, new = 60 / ctx.out.bpm, 60 / ctx.in_bpm
     last = math.floor(plan.land / BAR) * BAR - BAR
-    src, level = _steady(ctx, [last - BAR * back for back in range(17)], BAR)
+    src, weakest = _steady(ctx, [last - BAR * back for back in range(17)], BAR)
     order = range(BAR)
-    if level < 50:  # a groove with rests of its own: loop its fullest beat instead
+    if weakest < 50:  # a groove with rests of its own: loop its fullest beat instead
         src, _ = _steady(ctx, [last + 3.0 - back for back in range(32)], 1)
         order = range(0, 1)
     starts = tuple(i % len(order) * old for i in range(BAR))
     hits = ChopBeats(starts, tuple(i * new for i in range(BAR)), beat_s=old)
-    both: tuple[Literal["drums", "other"], ...] = ("drums", "other")
+    from dj.engine.transitions.wild.keys import clash  # here, because wild imports this module
+
+    # The old melody only comes along when it sits with the new one.
+    fits = clash(ctx.out.analysis.key.camelot, ctx.in_.analysis.key.camelot) <= 1
+    stems: tuple[Literal["drums", "other"], ...] = ("drums", "other") if fits else ("drums",)
     carry = [
         Clip(
             "a", one + BAR * i, BAR, src, stem, fn=hits, src_beats=BAR + 1,
             gain=((one, loud), (until - 1, 0.8 * loud), (until, 0.0)),
             sweeps=(Sweep("hpf", ((one, 180.0), (until, 400.0))),),
         )
-        for i in range(bars) for stem, loud in zip(both, (1.0, 0.8), strict=True)
+        for i in range(bars) for stem, loud in zip(stems, (level, 0.8 * level), strict=False)
     ]  # fmt: skip
     tail = max(plan.tail_end, until)
     clips = list(plan.clips)
@@ -222,11 +315,13 @@ class EchoOut:
         )  # fmt: skip
         # Keep a bar of the old groove under the delay. No extra voice.
         src = _steady_bar(ctx, stop - BAR)
-        bed = tuple(
+        bed = [
             Clip("a", stop, land - stop, src, source=stem, follow=False,
                  gain=((stop, 0.9), (land, 0.75)))
-            for stem in ("drums", "bass", "other") if stem in ctx.out.stems
-        )
+            for stem in ("bass", "other") if stem in ctx.out.stems
+        ]
+        if "drums" in ctx.out.stems:
+            bed += _groove(ctx, stop, land, src)
         return _carried(ctx, RenderPlan(
             clips=(a, *bed, _swell(ctx, land), Clip("b", land, BAR, 0)),
             tempo=((land, ctx.out.bpm), (land, ctx.in_bpm)),
@@ -235,7 +330,7 @@ class EchoOut:
                 FxCue("echo", stop, land - stop, {"beats": 0.5, "feedback": 0.85}),
                 FxCue("drop", land, 1, {"on": 1.0}),
             ),
-        ))  # fmt: skip
+        ), always=True)  # fmt: skip
 
 
 class LastLine:
@@ -287,34 +382,57 @@ class LastLine:
                 FxCue("filter", stop, land - stop, {"kind": "hpf", "from_hz": 30.0, "to_hz": 260.0}),
                 FxCue("drop", land, 1, {"on": 1.0}),
             ),
-        ))  # fmt: skip
+        ), always=True)  # fmt: skip
 
 
 class FilterFade:
-    """A high-pass climbs over the old song for 4 to 8 bars, then the new one drops at full weight."""
+    """A high-pass climbs over the old melody for two bars, then the new song drops at full weight.
+
+    Kick and bass stay up to the drop. With ctx.exit_beat the old voice finishes its line there first.
+    """
 
     name = "filter_fade"
     tier: Tier = "clean"
-    min_bars = 4
-    max_bars = 8
+    min_bars = 2
+    filtered = 2.0 * BAR
 
     def old_until(self, ctx: TransitionContext) -> float:
-        return float(min(self.max_bars, max(self.min_bars, ctx.bars)) * BAR)
+        after = (math.floor(ctx.exit_beat / BAR + 0.1) + 1) * BAR if ctx.exit_beat else 0
+        return max(self.filtered, float(after))
 
     def render(self, ctx: TransitionContext) -> RenderPlan:
         land = self.old_until(ctx)
-        low, high = 25.0, 300.0  # higher takes the body out and reads as a hole
-        a = Clip(
-            "a", 0, land + BAR, 0, follow=False, echo=_tail(land, land + BAR),
-            gain=((land - 8, 1.0), (land - 0.02, 0.85), (land, 0.0)),
-            sweeps=(Sweep("hpf", ((0, low), (land - 1, high)), wet=((0, 0.0), (0.5, 1.0))),),
-        )  # fmt: skip
+        begin = land - self.filtered
+        split = {*BACKING, "vocals"} <= ctx.out.stems
+        # The whole song at once can only go as high as leaves the kick in.
+        low, high = 40.0, 1400.0 if split else 110.0
+        sweep = (Sweep("hpf", ((begin, low), (land - 0.5, high)), wet=((begin, 0.0), (begin + 0.5, 1.0))),)
+        gone: Lane = ((land - 0.02, 0.9), (land, 0.0))
+        old = [Clip("a", 0, land + BAR, 0, follow=False, echo=_tail(land, land + BAR), sweeps=sweep,
+                    gain=((begin, 1.0), *gone))]  # fmt: skip
+        if split:
+            stop = min(ctx.exit_beat or land, land)
+            swap = max(0.02, min(begin, stop - 0.05))  # from the whole song to its parts
+            first = max(0.0, swap - 1)
+            up: Lane = ((swap - 0.02, 0.0), (swap + 0.02, 1.0))
+            old = [Clip("a", 0, swap + 0.02, 0, follow=False, gain=((swap - 0.02, 1.0), (swap + 0.02, 0.0)))]
+            for stem in BACKING:
+                melody = stem == "other"
+                old.append(Clip(
+                    "a", first, land + BAR - first, first, stem, follow=False, gain=(*up, *gone),
+                    sweeps=sweep if melody else (), echo=_tail(land, land + BAR) if melody else None,
+                ))  # fmt: skip
+            if stop > swap:
+                old.append(Clip(
+                    "a", first, min(stop + 6, land + BAR) - first, first, "vocals", follow=False,
+                    gain=(*up, (stop - 0.02, 1.0), (stop, 0.0)), echo=_tail(stop, min(stop + 6, land + BAR)),
+                ))  # fmt: skip
         return _carried(ctx, RenderPlan(
-            clips=(a, _swell(ctx, land), Clip("b", land, BAR, 0)),
+            clips=(*old, _swell(ctx, land), Clip("b", land, BAR, 0)),
             tempo=((land, ctx.out.bpm), (land, ctx.in_bpm)),
             start=0, land=land, peak=land, end=land + BAR, tail_end=land + BAR,
             cues=(
-                FxCue("filter", 0, land, {"kind": "hpf", "from_hz": low, "to_hz": high}),
+                FxCue("filter", begin, self.filtered, {"kind": "hpf", "from_hz": low, "to_hz": high}),
                 FxCue("echo", land, BAR, {"beats": 1.0, "feedback": 0.45}),
                 FxCue("drop", land, 1, {"on": 1.0}),
             ),

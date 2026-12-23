@@ -15,6 +15,7 @@ from dj.engine.transitions.wild.keys import clash
 
 STEMS = ("drums", "bass", "other")
 NEAR_TOP = 2  # a voice may go over another song when at most one shift of it would fit better than none
+LEAD_S = 0.06  # a muted voice is switched on this long before its line
 EDGE_BEATS = 0.25  # a line may spill this far over a bar line and still count as ending on it
 
 
@@ -85,6 +86,11 @@ class Part:
     def finished(self, src: float) -> bool:
         """May the voice stop here for good? Its sentence has to be over."""
         return self.words.finished(self.time(src)) if self.words is not None else self.safe(src)
+
+    def before_a_hook(self, src: float) -> bool:
+        """Does a hook or the title line begin within two bars from here? Leaving now would rob it."""
+        at = self.time(src)
+        return any(-0.3 < mark - at < 2 * BAR * self.beat_s for mark in self.side.marks)
 
     def between_words(self, src: float) -> bool:
         """Good enough for chopping a hook word on purpose, and for nothing else."""
@@ -163,36 +169,55 @@ class Part:
         options = self.bars(max(start, self.src(0)), min(end, self.length - BAR)) or [0.0]
         return max(options, key=lambda s: (round(self.plays(stem, s, s + BAR), 1), -abs(s)))
 
-    def voice_in(self, src: float, within: float = 16.0) -> float | None:
-        """First place at or after src where the voice can be switched on. None if it isn't soon."""
-        if self.safe(src):
-            return src
+    def voice_in(self, src: float, within: float = 32.0) -> float | None:
+        """Where the voice can be switched on: at src between two lines, else just before the next one begins.
+        None if that isn't soon, or if the music can't stand alone until then."""
         if self.words is None:
-            return None
-        for step in range(1, round(within * 8)):
-            if self.words.safe(self.time(src + step / 8)):
-                return src + step / 8 if self.carries(src, src + step / 8) else None
-        return None
+            return src if self.safe(src) else None
+        at = self.time(src)
+        if self.words.finished(at):
+            return src
+        line = next((until for _, until in self.words.ends if until > at + LEAD_S), float("inf"))
+        begins = self.src(line - LEAD_S)
+        return begins if begins - src <= within * self.side.fold and self.carries(src, begins) else None
 
     def landing(self) -> tuple[float, float] | None:
         """(where the song drops in, where its voice starts): the first phrase from the cue on that is loud
         enough for a drop. The cue itself can be a quiet intro, and dropping into that sounds like a hole."""
-        for src in sorted(self.phrases(0, 96 * self.side.fold)):
-            voice = self.voice_in(src)
-            if voice is not None and self.strong(src):
-                return src, voice
-        return None
+        fold = self.side.fold
+        ways = [src for src in sorted(self.phrases(0, 160 * fold)) if self.strong(src)]
+        found = [(src, voice) for src in ways if (voice := self.voice_in(src)) is not None]
+        found = [x for x in found if x[0] <= 96 * fold] or found[:1]  # deep into the song only if it has to
+        # The first with drums and no empty beat. A sparse intro only when there is nothing fuller.
+        good = [x for x in found if min((abs(self.time(x[0]) - t) for t in self.side.weak), default=1) > 0.2]
+        found = good or found
+        full = [x for x in found if self.steady("drums", x[0], x[0] + 8 * fold) >= 0.45]
+        whole = [x for x in full if self.never_empty(x[0], x[0] + 16 * fold)]
+        return next(iter(whole or full or found), None)
 
     def strong(self, src: float) -> bool:
         """Loud enough to drop into?"""
         return not self.split or self.bed(src, src + 8 * self.side.fold) > 0.4
 
+    def never_empty(self, start: float, end: float) -> bool:
+        """Does every beat have something loud in it?"""
+        beats = np.arange(start, end, 1.0).tolist()
+        return all(max(self.plays(x, s, s + 1) for x in ("drums", "bass", "other")) > 0.35 for s in beats)
+
+    def uncovers(self, start: float, end: float) -> bool:
+        """Would the old voice, muted from start to end, leave a rest open that it fills now?"""
+        from dj.engine.transitions.clean import uncovers
+
+        return end > start and uncovers(self.side.track_id, self.time(start), self.time(end))
+
     def carries(self, start: float, end: float) -> bool:
-        """Is there music in every beat of this stretch once the voice is muted?"""
+        """Can the music stand alone here without its voice? Drums in every bar, bass or melody too."""
         if not self.split:
             return True
-        beats = np.arange(start, max(end - 0.5, start + 0.1), 1.0).tolist()
-        return all(max(self.plays(x, s, s + 1) for x in ("drums", "bass", "other")) > 0.15 for s in beats)
+        from dj.engine.transitions.clean import full_beat
+
+        side = self.side
+        return full_beat(side.track_id, self.time(start), side.bpm, end - start)
 
     def word_starts(self, start: float, end: float) -> list[tuple[float, float]]:
         """(start, end) of every word starting in a stretch that can really be heard."""

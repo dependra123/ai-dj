@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import threading
+import weakref
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +23,7 @@ EARLY = round(0.012 * SR)  # clips come in this much before their beat, so a kic
 EDGE = round(0.004 * SR)  # fade at a hard edge
 JOIN = round(0.02 * SR)  # crossfade from stretched audio back to the untouched file
 MAP_STEP = 1024
+WORKERS = 4  # clips made at once: a stretch takes over a second, and it runs outside the interpreter lock
 
 StemLoader = Callable[[str, str], np.ndarray]  # (track_id, stem name) -> audio
 
@@ -57,7 +61,9 @@ def mixdown(
     audio_b: np.ndarray,
     stems: StemLoader | None = None,
     outgoing: list[np.ndarray] | None = None,
+    draft: bool = False,
 ) -> Rendered:
+    """draft: a quick look for the rules. Loudness and timing are right, the pitch of a stretch isn't."""
     tempo = TempoMap(list(plan.tempo))
     origin = round(tempo.seconds(plan.start) * SR)
 
@@ -75,20 +81,31 @@ def mixdown(
 
     if outgoing is not None:
         outgoing.append(np.zeros_like(mix))
-    for clip in plan.clips:
+    if stems is None and (missing := next((c for c in plan.clips if c.source != "mix"), None)):
+        raise ValueError(f"the {missing.source} stem of deck {missing.deck} is not available")
+
+    def cut(clip: Clip) -> tuple[int, int, int, bool, bool, tuple[np.ndarray, int, int]] | None:
         side, audio = (ctx.out, audio_a) if clip.deck == "a" else (ctx.in_, audio_b)
-        if clip.source != "mix":
-            if stems is None:
-                raise ValueError(f"{clip.source} stem of {side.track_id} is not available")
+        if clip.source != "mix" and stems is not None:
             audio = stems(side.track_id, clip.source)
         first, last = frame(clip.at), frame(clip.at + clip.beats)
         if last <= first:
-            continue
+            return None
         joins_a = clip.deck == "a" and first == 0
         joins_b = clip.deck == "b" and last == frames and clip.source == "mix" and clip.fn is None
         early = 0 if joins_a or clip.fn else min(EARLY, first)
         first -= early
-        piece, begun, resume = _clip_audio(clip, side, audio, tempo, origin, first, last, joins_b, ctx.seed)
+        made = _clip_audio(clip, side, audio, tempo, origin, first, last, joins_b, ctx.seed, draft)
+        return first, last, early, joins_a, joins_b, made
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        pieces = list(pool.map(cut, plan.clips))
+    for at, clip in enumerate(plan.clips):
+        ready, pieces[at] = pieces[at], None  # let go of each one once it is mixed
+        if ready is None:
+            continue
+        first, last, _, joins_a, joins_b, (piece, begun, resume) = ready
+        side = ctx.out if clip.deck == "a" else ctx.in_
         if joins_a:
             a_from = begun
         if joins_b:
@@ -133,6 +150,47 @@ def mixdown(
     )
 
 
+def stretches(plan: RenderPlan, ctx: TransitionContext) -> bool:
+    """Is any clip played at another speed? Those take seconds to render."""
+    tempo = TempoMap(list(plan.tempo))
+    for clip in plan.clips:
+        if clip.fn is None and clip.follow:
+            side = ctx.out if clip.deck == "a" else ctx.in_
+            time = _ClipTime(tempo, clip)
+            inside = [b for b, _ in plan.tempo if clip.at < b < clip.at + clip.beats]
+            speeds = [time.bpm_in, time.bpm_out, *(tempo.bpm(b) for b in inside)]
+            if clip.semitones or any(abs(x * side.fold / side.bpm - 1) > 1e-5 for x in speeds):
+                return True
+    return False
+
+
+class _Stretched:
+    """The last stretched pieces. The same move is often rendered again with only the other song changed."""
+
+    def __init__(self, limit: int = 120_000_000) -> None:
+        self.limit = limit  # bytes
+        self._lock = threading.Lock()  # render workers only, never the audio callback
+        self._held: dict[tuple[object, ...], tuple[weakref.ref[np.ndarray], np.ndarray]] = {}
+
+    def __call__(self, audio: np.ndarray, wanted: np.ndarray, frames: int, semitones: float) -> np.ndarray:
+        key = (id(audio), np.round(wanted, 1).tobytes(), frames, semitones)
+        with self._lock:
+            held = self._held.pop(key, None)
+            if held is not None and held[0]() is audio:  # an id can come back for another song
+                self._held[key] = held
+                return held[1].copy()
+        piece = stretch_span(audio, wanted, MAP_STEP, frames, semitones)
+        with self._lock:
+            self._held = {k: v for k, v in self._held.items() if v[0]() is not None}
+            self._held[key] = weakref.ref(audio), piece.copy()
+            while sum(x.nbytes for _, x in self._held.values()) > self.limit:
+                del self._held[next(iter(self._held))]
+        return piece
+
+
+STRETCHED = _Stretched()
+
+
 class _ClipTime:
     """Plan time as one clip hears it. Before its first beat and after its last its own tempo carries on,
     whatever the plan does there: clips start EARLY, and the plan's tempo may step right at either end."""
@@ -164,7 +222,7 @@ def _song_frame(clip: Clip, side: Side, beat: float) -> float:
 
 def _clip_audio(
     clip: Clip, side: Side, audio: np.ndarray, tempo: TempoMap, origin: int, first: int, last: int,
-    joins_b: bool, seed: int,
+    joins_b: bool, seed: int, draft: bool = False,
 ) -> tuple[np.ndarray, int, int]:  # fmt: skip
     """The clip before EQ and gain, its first song frame, and the song frame that follows its last one."""
     frames = last - first
@@ -188,7 +246,10 @@ def _clip_audio(
     if clip.semitones == 0 and np.abs(wanted - wanted[0] - knots).max() < SR / 1000:
         return slice_padded(audio, begin, frames), begin, begin + frames
 
-    piece = stretch_span(audio, wanted, MAP_STEP, frames, clip.semitones)
+    if draft:
+        places = np.interp(np.arange(frames), knots, wanted).astype(np.int64) - begin
+        return slice_padded(audio, begin, int(places[-1]) + 1)[places], begin, begin + int(places[-1]) + 1
+    piece = STRETCHED(audio, wanted, frames, clip.semitones)
     resume = round(float(np.interp(frames, knots, wanted)))
     if joins_b and frames > 4 * JOIN:
         # Line the waveforms up before crossfading, or the join would sound like a flanger.

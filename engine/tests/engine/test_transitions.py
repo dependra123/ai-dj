@@ -8,7 +8,7 @@ import soundfile as sf
 from click_songs import click_song, click_times
 
 from dj.engine import mixdown as mixdown_module
-from dj.engine import points
+from dj.engine import planner, points
 from dj.engine.align import drum_lag_ms, lock_drums
 from dj.engine.dsp import SR
 from dj.engine.mixdown import mixdown
@@ -277,9 +277,70 @@ def test_last_line_plays_the_old_drums_over_a_new_song_that_starts_empty(monkeyp
     under = [c for c in plan.clips if c.deck == "a" and c.source == "drums" and c.at < plan.land]
     assert under[0].at == 1.5 and under[-1].at + under[-1].beats == plan.land  # no gap under the echo
     over = [c for c in plan.clips if c.deck == "a" and c.source == "drums" and c.at == plan.land]
-    assert len(over) == (level == 0)
-    if over:
+    assert len(over) == 1  # quieter over a full song, so the beat runs on through the stop
+    assert over[0].gain[0][1] == (1.0 if level == 0 else 0.55)
+    if level == 0:
         made = mixdown(replace(plan, clips=tuple(over)), ctx, a.audio, b.audio, lambda tid, name: a.audio)
         clicks = click_times(made.audio[:, 0], 0.02)
         beats = (clicks - made.land / SR) / (60 / ctx.in_bpm)
         assert len(clicks) >= 3 and np.abs(beats - np.round(beats)).max() < 0.02
+
+
+def test_filter_fade_is_two_bars_and_keeps_the_kick():
+    """It ran 14 s without kick or bass."""
+    from dj.analysis import stems
+
+    a, b = click_song(100, tid=A), click_song(80, tid=B)
+    ctx, _ = context(a, b, "filter_fade", 2)
+    for split in (False, True):
+        if split:
+            ctx = replace(ctx, out=replace(ctx.out, stems=frozenset(stems.NAMES)), exit_beat=6.0)
+        plan = REGISTRY["filter_fade"].render(ctx)
+        cue = next(c for c in plan.cues if c.name == "filter")
+        assert cue.beats == 8 and cue.at + cue.beats == plan.land
+        swept = [c for c in plan.clips if c.deck == "a" and c.sweeps]
+        assert len(swept) == 1 and swept[0].sweeps[0].hz[0][0] == cue.at
+        if not split:
+            assert swept[0].sweeps[0].hz[-1][1] <= 110  # the kick is still in it
+            continue
+        assert swept[0].source == "other"
+        for stem in ("drums", "bass"):
+            under = next(c for c in plan.clips if c.deck == "a" and c.source == stem and c.at < plan.land - 1)
+            assert not under.sweeps and under.at + under.beats >= plan.land and under.gain[-2][1] >= 0.85
+        voice = next(c for c in plan.clips if c.deck == "a" and c.source == "vocals")
+        assert (6.0, 0.0) in voice.gain and voice.echo
+
+
+def test_echo_out_drums_run_through_the_stop_and_a_bar_past_the_drop():
+    from dj.analysis import stems
+
+    a, b = click_song(100, tid=A), click_song(80, tid=B)
+    ctx, _ = context(a, b, "echo_out", 1)
+    plan = REGISTRY["echo_out"].render(replace(ctx, out=replace(ctx.out, stems=frozenset(stems.NAMES))))
+    drums = sorted((c for c in plan.clips if c.deck == "a" and c.source == "drums"), key=lambda c: c.at)
+    assert drums[0].at < plan.land and drums[-1].at + drums[-1].beats == plan.land + 4
+    for one, two in zip(drums, drums[1:], strict=False):
+        assert one.at + one.beats == pytest.approx(two.at)
+
+
+def test_a_stretch_is_made_once_and_a_draft_has_the_same_shape(monkeypatch):
+    old, new = click_song(100, 60, tid=A), click_song(98, 60, tid=B)
+    none = frozenset(), frozenset()
+    ctx = planner.context_for(old, new, old.analysis.downbeats[8], new.analysis.downbeats[0], 4, none, 1)
+    plan = REGISTRY["bass_swap"].render(ctx)
+    assert mixdown_module.stretches(plan, ctx)
+    assert not mixdown_module.stretches(REGISTRY["echo_out"].render(ctx), ctx)
+    real, made = mixdown_module.stretch_span, []
+    monkeypatch.setattr(mixdown_module, "stretch_span", lambda *a: made.append(1) or real(*a))
+    monkeypatch.setattr(mixdown_module, "STRETCHED", mixdown_module._Stretched())
+    draft = mixdown_module.mixdown(plan, ctx, old.audio, new.audio, draft=True)
+    assert not made
+    one = mixdown_module.mixdown(plan, ctx, old.audio, new.audio)
+    count = len(made)
+    two = mixdown_module.mixdown(plan, ctx, old.audio, new.audio)
+    assert count and len(made) == count and np.array_equal(one.audio, two.audio)
+    assert (draft.land, draft.a_from, len(draft.audio)) == (one.land, one.a_from, len(one.audio))
+    level = [np.sqrt(np.square(m.audio[m.land :]).mean()) for m in (draft, one)]
+    assert level[0] == pytest.approx(level[1], rel=0.2)
+    mixdown_module.mixdown(plan, ctx, old.audio, new.audio.copy())  # another array is another song
+    assert len(made) > count

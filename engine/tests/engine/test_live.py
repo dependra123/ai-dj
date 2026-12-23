@@ -86,7 +86,7 @@ def rig(tmp_path, monkeypatch):
     engine.stop()
 
 
-def wait_for(check, seconds=20.0):
+def wait_for(check, seconds=90.0):  # it returns as soon as it can; a busy PC may need long
     limit = time.monotonic() + seconds
     while time.monotonic() < limit:
         if check():
@@ -674,7 +674,10 @@ def test_a_song_never_ends_unmixed(rig, monkeypatch, worst):
     single_step(engine)
     last = last_lines()
     assert engine._no_exit is None and engine._next.blend.name == "last_line"
-    assert len(set(last)) == live.LAST_TRIES and last[-1] == last[4]  # tried apart, then the best again
+    assert len(set(last)) == live.LAST_TRIES + live.BAR_TRIES and last[-1] == last[4]  # then the best again
+    phrases = [n * 8 * 4 * 60 / 120 + 0.5 for n in range(20)]
+    inside = [min(abs(t - p) for p in phrases) > 0.1 for *_, t in dict.fromkeys(last)]
+    assert not any(inside[: live.LAST_TRIES]) and all(inside[live.LAST_TRIES :])  # those only at the end
     assert engine.mixer.last_solo is engine._next.after
     assert [e.reason for e in named(events, "decision") if e.kind == "last_resort"]
 
@@ -741,6 +744,51 @@ def test_a_mix_is_made_again_with_old_drums_when_the_new_song_rests(rig, monkeyp
     assert seen == [0, 2] and engine._next is not None
 
 
+def lined_up_clean(engine):
+    engine.queue(IDS[100], "end")
+    engine.queue(IDS[120], "end")
+    engine.play()
+    engine._step(engine._stop)
+    engine._step(engine._stop)
+    assert engine._next.blend.tier == "clean"
+
+
+@pytest.mark.parametrize("left", [4, 6, 9])
+def test_resuming_never_moves_the_mix_that_is_ready(rig, monkeypatch, wild_move, left):
+    """Resumed just before a mix, looking for a trick pushed the mix back by 22 s."""
+    engine, _, _ = rig
+    lined_up_clean(engine)
+    ready = engine._next.blend
+    engine.mixer.cursor = ready.at - left * SR
+    engine.pause()
+    engine.go_crazy()
+    engine._step(engine._stop)
+    engine.play()
+    for _ in range(3):
+        engine._step(engine._stop)
+    now = engine._next.blend
+    assert now.at + now.made.land <= ready.at + ready.made.land + 0.1 * SR
+    assert now is ready or now.tier == "wild"
+    assert engine._force_wild  # still armed: this trick, or the next change
+
+
+@pytest.mark.parametrize(("level", "looks"), [(0, False), (3, True)])
+def test_resuming_looks_for_a_trick_only_when_the_dial_is_up(rig, monkeypatch, wild_move, level, looks):
+    from dj.brain.chaos import ChaosDial
+
+    engine, _, _ = rig
+    engine._chaos = ChaosDial()
+    engine.set_chaos(level)
+    lined_up_clean(engine)
+    ready, asked = engine._next.blend, []
+    monkeypatch.setattr(live.planner, "plan_transition", lambda *a, **k: asked.append(k) or "nothing")
+    engine.pause()
+    engine._held = True  # the pause stopped a trick
+    engine.play()
+    engine._step(engine._stop)
+    assert bool(asked) == looks and engine._next.blend is ready and not engine._dirty
+
+
 @pytest.mark.parametrize("asked", ["during", "before"])
 def test_a_trick_survives_a_pause(rig, monkeypatch, wild_move, asked):
     """Paused while the trick was being prepared, or Go crazy pressed during a pause."""
@@ -755,8 +803,10 @@ def test_a_trick_survives_a_pause(rig, monkeypatch, wild_move, asked):
     if asked == "during":
         engine.go_crazy()
     monkeypatch.setattr(engine, "_mixdown", render)
-    single_step(engine)
-    if asked == "before":
+    if asked == "during":
+        single_step(engine)
+    else:
+        lined_up_clean(engine)
         engine.pause()
         engine.go_crazy()
         engine._step(engine._stop)
@@ -1271,3 +1321,52 @@ def test_a_queued_song_already_in_memory_plays_during_an_outage(rig, monkeypatch
     wait_for(lambda: named(events, "next_up"), 10)
     assert lined_up(events).to_id == IDS[90]
     assert IDS[90] in [i.track.id for i in engine.state().queue]
+
+
+@pytest.mark.parametrize("left_s", [60, 25])
+def test_a_mix_that_has_gone_by_is_never_the_last_resort(rig, monkeypatch, left_s):
+    """Every spot fails while the song plays on. What is taken in the end still lies ahead."""
+    engine, _, events = rig
+    engine.queue(IDS[100], "end")
+    engine.queue(IDS[120], "end")
+    weights = iter(np.linspace(1, 5, 500))  # the first ones are the least bad, and gone by the end
+    monkeypatch.setattr(live.rules, "veto", lambda *a: live.rules.Fault("a hole", next(weights)))
+    real = engine._mixdown
+
+    def slow(*args, **how):
+        made = real(*args, **how)
+        engine.mixer.cursor = max(engine.mixer.cursor + 2 * SR, (150 - left_s) * SR)  # a busy PC
+        return made
+
+    monkeypatch.setattr(engine, "_mixdown", slow)
+    engine.play()
+    engine._step(engine._stop)  # puts the first song on
+    engine._step(engine._stop)
+    engine._flush(0)
+    assert engine._next is not None and engine._next.blend.at >= engine.mixer.cursor
+    kinds = [e.kind for e in named(events, "decision")]
+    assert "last_resort" in kinds and "late" not in kinds
+
+
+def test_a_move_that_needs_a_stretch_is_judged_on_a_draft_first(rig, monkeypatch):
+    engine, _, events = rig
+    real, drafts = live.mixdown, []
+
+    def watch(*args):
+        drafts.append(args[6] if len(args) > 6 else False)
+        return real(*args)
+
+    monkeypatch.setattr(live, "mixdown", watch)
+    monkeypatch.setattr(
+        live.rules, "veto", lambda *a: live.rules.Fault("a hole", 1) if a[-1] == "bass_swap" else None
+    )
+    engine.queue(IDS[100], "end")
+    engine.queue(IDS[98], "end")  # close enough for a blend
+    engine.play()
+    engine._step(engine._stop)  # puts the first song on
+    engine._step(engine._stop)
+    engine._flush(0)
+    assert engine._next.blend.name != "bass_swap"
+    assert 1 <= drafts.count(True) <= live.SPOT_TRIES and drafts[-1] is False
+    tried = [e.reason for e in named(events, "decision") if e.kind == "reject"]
+    assert drafts.count(True) == len(tried)  # none of the failing ones was made in full

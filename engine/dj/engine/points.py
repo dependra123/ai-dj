@@ -4,14 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from dj.analysis.lyrics import Lyrics
 from dj.contracts import Analysis
+from dj.engine.dsp import SR
 from dj.engine.grid import BAR, Grid
 from dj.engine.transitions import Side, TransitionContext
 
 MAX_GAP = 0.08  # no long blend across a bigger tempo change
 MAX_WOBBLE_S = 0.015  # beats further than this off a straight line would flam
 TRUSTED = 0.5  # vocal_confidence from here on is worth obeying to the letter
+
+SOFT_DB = 10.0  # a new song that opens this far under the old one sounds like the music sank
+
+SAG_DB = 7.5  # the bars before the drop may be this much softer than the four before them
 
 MIN_PLAY_S, SWEET_PLAY_S, MAX_PLAY_S = 45.0, 75.0, 120.0
 
@@ -24,6 +31,40 @@ def room(duration: float, entry: float, resume: float = 0.0) -> bool:
     """Keep a minute from the entry and room for the next phrase after the mix."""
     return (0 <= entry <= duration - min(60.0, 0.75 * duration)
             and 0 <= resume <= duration - min(25.0, 0.4 * duration))
+
+
+def power(x: np.ndarray) -> float:
+    return float(np.mean(np.square(x, dtype=np.float64))) + 1e-9 if len(x) else 1e-9
+
+
+def opening(audio: np.ndarray, beat: float) -> float:
+    """Power of the softest two bars in a row among the first four. beat is the length of one in frames."""
+    parts = [audio[round(i * BAR * beat) : round((i + 2) * BAR * beat)] for i in range(3)]
+    return min((power(part) for part in parts if len(part) >= BAR * beat), default=1e-9)
+
+
+def sag(audio: np.ndarray, end: int, beat: float) -> float:
+    """dB that the last two bars before `end` sink under the four before them. 0 near the start of a song."""
+    first = end - round(6 * BAR * beat)
+    split = end - round(2 * BAR * beat)
+    if first < 0 or end > len(audio):
+        return 0.0
+    before = power(audio[first:split])
+    bar = round(BAR * beat)
+    bars = [power(audio[at : at + bar]) for at in range(split, end - bar + 1, max(1, round(beat)))]
+    bars.append(power(audio[end - round(1.5 * beat) : end]) * 10**0.15)  # a short stretch swings more
+    return float(max(0.0, 10 * np.log10(before / min(bars)))) if before > 1e-6 else 0.0
+
+
+def rests(audio: np.ndarray, beat: float) -> bool:
+    """Does the song stop by itself for over half a beat in its first two bars?"""
+    hop = SR // 100
+    part = audio[: round(2 * BAR * beat)]
+    level = np.square(part[: len(part) // hop * hop], dtype=np.float64).reshape(-1, hop * 2).mean(axis=1)
+    if not len(level):
+        return True
+    loud = np.flatnonzero(np.r_[True, level >= np.percentile(level, 70) / 16, True])
+    return bool(np.diff(loud).max() - 1 > max(0.3, beat / SR / 2) * SR / hop)
 
 
 def singing(analysis: Analysis, start: float, end: float, words: Lyrics | None = None) -> bool:
@@ -46,6 +87,29 @@ def cuts_vocal(
     if words is None:
         return singing(analysis, at, at)
     return not (words.finished(at) if leaving else words.safe(at))
+
+
+def title_lines(words: Lyrics | None, title: str) -> list[float]:
+    """Where the lines that say the song's title begin."""
+    def plain(text: str) -> str:
+        return "".join(c for c in text.lower() if c.isalnum())
+
+    name = [w for w in map(plain, title.split("(")[0].split(" - ")[-1].split()) if w and not w.isdigit()]
+    if words is None or not name:
+        return []
+    said = [plain(w.text) for w in words.words]
+    found = []
+    for i in range(len(said) - len(name) + 1):
+        if said[i : i + len(name)] == name:
+            at = words.words[i].start
+            found.append(max((until for _, until in words.breaths if until <= at + 0.1), default=at))
+    return sorted(set(found))
+
+
+def hook_starts(analysis: Analysis) -> list[float]:
+    parts = analysis.sections
+    before = [None, *(s.label for s in parts)]
+    return [s.start for s, last in zip(parts, before, strict=False) if s.label == "hook" and last != "hook"]
 
 
 def sings_until(side: Side, beat: float) -> bool:

@@ -47,9 +47,12 @@ def exits(a: Part, bars: int, early: float, late: float = EDGE_BEATS, least: flo
             gap = land - line.end
             if land < least or not -late <= gap <= early:
                 continue
+            if a.uncovers(line.end, land):
+                continue
             # Drops sound right on 8-bar marks, a bit less so on 4 and 2.
             spot = 0.0 if land % 16 == 0 else 0.7 if land % 8 == 0 else 1.8
             cost = spot + 0.4 * max(0.0, gap) + 0.04 * land - 0.5 * min(line.level, 1)
+            cost += 6 * a.before_a_hook(line.end)
             found.append(Exit(line, land, cost))
     return sorted(found, key=lambda e: e.cost)
 

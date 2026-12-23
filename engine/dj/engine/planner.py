@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import math
 import random
+from collections import Counter
 from collections.abc import Callable, Set
 from dataclasses import dataclass, replace
+from functools import cache
 from typing import Literal
 
 import numpy as np
@@ -13,14 +16,19 @@ from dj.analysis import lyrics
 from dj.config import Config
 from dj.contracts import PlannedTransition, Track
 from dj.engine import points
+from dj.engine.dsp import SR
 from dj.engine.grid import BAR
 from dj.engine.tempo import TempoMap
 from dj.engine.tracks import Song, TrackLookup, cached_analysis
 from dj.engine.transitions import REGISTRY, RenderPlan, TransitionContext
-from dj.engine.transitions.clean import thin_until
+from dj.engine.transitions.clean import full_beat, thin_until
 
+VOICE_LEAD_S = 0.06  # a muted voice is switched on this long before its line
 CUT_PREP_S = 4.0  # a cut needs this long from decision to timeline
 BLEND_BARS = 8  # longer felt dragged out (docs/MIX-FEEDBACK.md)
+VARIED = 6  # changes in a row that hold the same clean move twice at most, if another one passes
+ANY_WAY = -1.0  # in place of an entry: whichever one
+ENTRIES = 6  # ways into the new song that are weighed
 TRIES = 3  # phrase starts a move may try before another move gets its turn
 
 Stems = tuple[frozenset[str], frozenset[str]]
@@ -34,6 +42,15 @@ class Choice:
     synced: bool
     reason: str
     fit: float = 0.5
+
+
+@dataclass(frozen=True)
+class Way:
+    """A way into the new song."""
+
+    at_s: float
+    why: str
+    voice_beat: float = 0.0  # song beats before its voice comes in
 
 
 # Gets the clean context and a look at every wild move that has a spot, and names one of them, with a reason.
@@ -113,6 +130,13 @@ def fits_song(plan: RenderPlan, ctx: TransitionContext, song: Song) -> bool:
     return False
 
 
+def leaves_at(choice: Choice) -> float:
+    """Where in the old song the mix takes over from the untouched file."""
+    plan = REGISTRY[choice.name].render(choice.ctx)
+    tempo = TempoMap(list(plan.tempo))
+    return choice.ctx.out.cue_s + tempo.seconds(plan.start) - tempo.seconds(0)
+
+
 def lands_at(choice: Choice) -> float:
     """Where in the old song the new one takes over."""
     plan = REGISTRY[choice.name].render(choice.ctx)
@@ -125,16 +149,133 @@ def plan_transition(
     plan: PlannedTransition | None, skip: bool,
     last_chance: bool, recent: list[str], stems: Stems, sync_prep_s: float, wild: Roll, seed: int,
     broken: Broken = frozenset(), wild_prep_s: float = 20.0,
-    spent: Set[tuple[str, float, float]] = frozenset(),
+    spent: Set[tuple[str, float, float]] = frozenset(), any_bar: bool = False,
 ) -> Choice | str:  # fmt: skip
     """Settle the move and both cue points. Returns the reason as a string when no point is left.
 
-    spent holds the (move, out, in) spots that didn't sound right.
+    spent holds the (move, out, in) spots that didn't sound right. in = ANY_WAY: none does from there.
+    any_bar: no phrase start worked, so last_line may bring the new song in on a full bar inside a phrase.
     now_s is where the render thread is in the old song, about 2 s ahead of what is heard. Up to
     free_from_s the transition into the old song still owns it.
     """
     beat_s, bar_s = 60 / old.analysis.bpm, BAR * 60 / old.analysis.bpm
     words, new_words = lyrics.voice_map(old.id), lyrics.voice_map(new.id)
+
+    @cache
+    def loud(out_s: float) -> float:
+        at = round(out_s * SR)
+        return points.power(old.audio[max(0, at - round(2 * bar_s * SR)) : at])
+
+    @cache
+    def opens(in_s: float) -> float:
+        beat = 60 * points.fold_for(old.analysis.bpm, new.analysis.bpm) / new.analysis.bpm * SR
+        first = round(in_s * SR)
+        return points.opening(new.audio[first : first + round(4 * BAR * beat)], beat)
+
+    @cache
+    def usual() -> float:
+        return points.power(new.audio[::16])  # enough for a level
+
+    @cache
+    def hollow(in_s: float) -> bool:
+        """Is the opening a sparse intro, well under the song's own level?"""
+        return bool(opens(in_s) < usual() / 2)
+
+    @cache
+    def stops(in_s: float) -> bool:
+        beat = 60 * points.fold_for(old.analysis.bpm, new.analysis.bpm) / new.analysis.bpm * SR
+        return points.rests(new.audio[round(in_s * SR) :], beat)
+
+    @cache
+    def waits(t: float) -> float | None:
+        """Song beats the new voice has to stay away for when the song comes in here. None: it can't."""
+        # Between two sentences, not just at any breath.
+        if not points.cuts_vocal(new.analysis, t, words=new_words, leaving=True):
+            return 0.0
+        if new_words is None or not {"drums", "bass", "vocals", "other"} <= stems[1]:
+            return None
+        # On again just before a line begins, in the silence after the one before it.
+        line = next((until for _, until in new_words.ends if until > t + VOICE_LEAD_S), math.inf)
+        beats = (line - VOICE_LEAD_S - t) * new.analysis.bpm / 60
+        fold = points.fold_for(old.analysis.bpm, new.analysis.bpm)
+        if beats > 8 * BAR * fold:
+            return None
+        if full_beat(new.id, t, new.analysis.bpm, beats):
+            return beats
+        # Its beat is too thin to stand alone. The old drums can play on over it for a few bars.
+        return beats if beats <= 4 * BAR * fold and {"drums", "other"} <= stems[0] else None
+
+    def way(t: float, why: str) -> Way:
+        held = waits(t) or 0.0
+        return Way(t, f"{why}, its voice waits {held / BAR:.1f} bars for a new line" if held else why, held)
+
+    def first_phrase() -> Way:
+        """When no phrase start will do. Never 0.0 s as such: that is rarely a bar line."""
+        return Way(points.mix_in(new.analysis, blend=True)[0], "the first phrase")
+
+    def ways_in(want: float) -> list[Way]:
+        """Every phrase the new song may start on: full openings first, then the nearest."""
+        found = {
+            t for t in points.phrase_starts(new.analysis)
+            if points.room(new.duration_s, t) and waits(t) is not None
+        }  # fmt: skip
+
+        def rank(t: float) -> tuple[int, bool, float]:
+            wait_s = (waits(t) or 0) * 60 / new.analysis.bpm
+            return thin_until(new.id, t, new.analysis.bpm), stops(t), abs(t - want) + wait_s + 25 * hollow(t)
+
+        return [way(t, "a phrase start") for t in sorted(found, key=rank)]
+
+    def bars_in(want: float) -> list[Way]:
+        """Full bars inside a phrase. Only for when the mix would fail otherwise."""
+        phrases = points.phrase_starts(new.analysis)
+        found = [
+            t for t in new.analysis.downbeats
+            if points.room(new.duration_s, t) and waits(t) == 0 and not stops(t)
+            and min((abs(t - p) for p in phrases), default=1) > 0.1
+            and not thin_until(new.id, t, new.analysis.bpm)
+        ]  # fmt: skip
+        return [way(t, "a bar inside a phrase") for t in sorted(found, key=lambda t: abs(t - want))]
+
+    @cache
+    def weak() -> tuple[float, ...]:
+        return tuple(t for t in points.phrase_starts(new.analysis) if hollow(t) or stops(t))
+
+    def soft(out_s: float, in_s: float) -> int:
+        """Would the music sink into a quiet opening here? 0 no, 1 a bit, 2 too much."""
+        under = 10 * np.log10(loud(out_s) / opens(in_s))
+        return int(under > points.SOFT_DB / 2) + int(under > points.SOFT_DB)
+
+    def thin_opening(out_s: float, in_s: float) -> int:
+        return 2 * soft(out_s, in_s) + int(hollow(in_s) or stops(in_s))
+
+    often = Counter(recent[1 - VARIED:])
+
+    @cache
+    def sags(at: float) -> bool:
+        """Does the old song itself sink in the last two bars before this? A drop there comes out of a dip."""
+        return points.sag(old.audio, round(at * SR), beat_s * SR) > points.SAG_DB / 2
+
+    def entered(ctx: TransitionContext, into: Way) -> TransitionContext:
+        """The wait for the voice, counted in beats of the tempo this side was measured at."""
+        return replace(ctx, voice_beat=into.voice_beat * ctx.in_.bpm / new.analysis.bpm)
+
+    marks = (*points.title_lines(words, old.track.title), *points.hook_starts(old.analysis))
+
+    def robs(stop: float) -> bool:
+        """Would the old voice stop just before a hook or the line with the title?"""
+        return not skip and any(-0.3 < mark - stop < 2 * bar_s for mark in marks)
+
+    def stop_of(name: str, out_s: float) -> float:
+        """About where the old voice ends when this clean move starts at out_s."""
+        if words is None or name in ("drop_on_1", "drop_on_4", "bass_swap"):
+            return out_s
+        at = out_s + (2 * bar_s if name == "filter_fade" else 0)
+        return at if words.finished(at) else next((a for a, _ in words.ends if a > out_s + 0.1), at)
+
+    def worn(name: str) -> bool:
+        """Played twice already in the last changes: it waits while another clean move passes."""
+        return often[name] >= 2 and not skip
 
     def works(name: str) -> bool:
         return name in REGISTRY and (name, old.id, new.id) not in broken
@@ -178,37 +319,51 @@ def plan_transition(
             outs = [max(point for point in outs if point[0] <= pause)]
         if plan is not None:
             starts = [t for t in points.phrase_starts(new.analysis) if points.room(new.duration_s, t)]
-            starts = starts or [0.0]
+            starts = starts or [first_phrase().at_s]
             in_s = min(starts, key=lambda t: abs(t - plan.in_at_s))
             in_why = "the planned phrase"
         else:
             in_s, in_why = points.mix_in(new.analysis, blend=synced, words=new_words)
-        def usable(t: float) -> bool:
-            return points.room(new.duration_s, t) and not points.cuts_vocal(new.analysis, t, words=new_words)
-
-        if not points.room(new.duration_s, in_s) or (
-            move.tier == "clean" and name != "drop_on_4" and not usable(in_s)
-        ):
-            # Prefer a phrase, then a bar near the intro. The complete file always starts intact.
-            def nearby(times: list[float]) -> list[float]:
-                return [t for t in times if abs(t - in_s) < 24 and usable(t)]
-
-            safe = nearby(points.phrase_starts(new.analysis)) or nearby(new.analysis.downbeats)
-            in_s = min(safe, key=lambda t: abs(t - in_s)) if safe else 0.0
-            in_why = "safe vocal entry"
-        if synced and new.duration_s - in_s < (bars + 8 + 8) * BAR * 60 / new.analysis.bpm:
-            return None, "the new song is too short to blend into"
-        if name == "drop_on_4" and not points.has_pickup(new.analysis, in_s):
-            return None, "the new song has no pickup on beat 4"
+        fits = points.room(new.duration_s, in_s)
+        if name == "drop_on_4":
+            if not points.has_pickup(new.analysis, in_s) or not fits:
+                return None, "the new song has no pickup on beat 4"
+            if points.cuts_vocal(new.analysis, in_s - 60 / new.analysis.bpm, words=new_words):
+                return None, "its pickup cuts a line"
+            if thin_opening(outs[0][0], in_s):
+                return None, "the new song opens thin there"
+            ins = [Way(in_s, in_why)]
+        elif move.tier != "clean":  # a trick finds its own way in
+            ins = [Way(in_s, in_why) if fits else first_phrase()]
+        else:
+            ins = [Way(in_s, in_why)] if fits and waits(in_s) == 0 else []
+            ins += [w for w in ways_in(in_s) if not ins or abs(w.at_s - in_s) > 0.1]
+            ins = ins or [first_phrase()]
+        if synced:
+            ins = [w for w in ins if new.duration_s - w.at_s >= (bars + 8 + 8) * BAR * 60 / new.analysis.bpm]
+            if not ins:
+                return None, "the new song is too short to blend into"
         old_until = getattr(move, "old_until", None)
         no = ""
         # A fade has to end on a breath, and those are rare, so it may look at every phrase start.
-        fresh = [out for out in outs if (name, round(out[0], 2), round(in_s, 2)) not in spent]
-        for out_s, out_why in fresh if words is not None and old_until else fresh[:TRIES]:
-            ctx = context_for(old, new, out_s, in_s, bars, stems, seed)
+        fresh = []
+        for i, (out_s, out_why) in enumerate(outs):
+            late = 20 if move.tier == "clean" and robs(stop_of(name, out_s)) else 0
+            if move.tier == "clean" and not synced:  # past another way out, but not past all of them
+                late += 10 * sags(out_s + (2 * bar_s if name == "filter_fade" else 0))
+            # The usual way in first, unless the music would sink there or it is a sparse intro.
+            ways = sorted(ins[:ENTRIES], key=lambda w: thin_opening(out_s, w.at_s)) if len(ins) > 1 else ins
+            fresh += [
+                (i + j + late, i, out_s, out_why, w) for j, w in enumerate(ways)
+                if not {(name, round(out_s, 2), t) for t in (round(w.at_s, 2), ANY_WAY)} & spent
+            ]  # fmt: skip
+        fresh.sort(key=lambda spot: spot[:2])
+        most = len(fresh) if words is not None and old_until else TRIES * min(2, len(ins))
+        for _, _, out_s, out_why, into in fresh[:most]:
+            in_s = into.at_s
+            ctx = entered(context_for(old, new, out_s, in_s, bars, stems, seed), into)
+            ctx = replace(ctx, out=replace(ctx.out, marks=marks), in_=replace(ctx.in_, weak=weak()))
             blocked = points.why_not_synced(ctx) if synced else None
-            if name == "drop_on_4" and not usable(in_s - 60 / ctx.in_.bpm):
-                return None, "its pickup cuts a line"
             if name == "echo_out" and words and not words.finished(out_s):
                 # Let the current line finish, then echo to the next downbeat.
                 pause = next((a for a, _ in words.ends if a > out_s), old.duration_s)
@@ -216,9 +371,18 @@ def plan_transition(
                 out_why += f", line finishes at {pause:.1f}s"
             if blocked is None and old_until and words is not None:
                 gone = out_s + old_until(ctx) * 60 / ctx.out.bpm
+                if name == "filter_fade" and not words.finished(gone):
+                    # The voice finishes its line first, and the filter waits for it.
+                    pause = next((a for a, _ in words.ends if a > out_s + bar_s), math.inf)
+                    if pause < out_s + 8 * bar_s and {"drums", "bass", "vocals", "other"} <= stems[0]:
+                        ctx = replace(ctx, exit_beat=(pause + 0.05 - out_s) * ctx.out.bpm / 60)
+                        out_why += f", line finishes at {pause:.1f}s"
+                        gone = pause + 0.05
                 blocked = None if words.finished(gone) else "it would fade out in the middle of a line"
                 if synced and points.singing(old.analysis, out_s, gone, words):
-                    if points.singing(new.analysis, in_s, in_s + old_until(ctx) * 60 / ctx.in_bpm, new_words):
+                    sings = in_s + into.voice_beat * 60 / ctx.in_.bpm
+                    end = in_s + old_until(ctx) * 60 / ctx.in_bpm
+                    if sings < end and points.singing(new.analysis, sings, end, new_words):
                         blocked = "both voices would play in the blend"
             elif blocked is None and old_until and points.sings_until(ctx.out, old_until(ctx)):
                 blocked = "it would run across a vocal line"
@@ -229,7 +393,7 @@ def plan_transition(
                 if suits and hasattr(move, "settings") and not fits_song(move.render(ctx), ctx, new):
                     blocked = "the landing leaves too little music"
             if blocked is None:
-                reason = f"{why}. Out at {out_why}. Incoming cue {in_s:.1f}s, {in_why}"
+                reason = f"{why}. Out at {out_why}. Incoming cue {in_s:.1f}s, {into.why}"
                 return Choice(name, ctx, synced, reason, suits), ""
             no = no or blocked
         return None, no
@@ -277,29 +441,27 @@ def plan_transition(
             # Of the bars that wait for the same breath, the last one waits least.
             exits[round(stop, 2)] = cost, bar
         want = plan.in_at_s if plan else points.mix_in(new.analysis, blend=False, words=new_words)[0]
-        ways = sorted(
-            {t for t in (0.0, *points.phrase_starts(new.analysis))
-             if points.room(new.duration_s, t) and not points.cuts_vocal(new.analysis, t, words=new_words)},
-            # An opening with rests in it only when there is nothing fuller.
-            key=lambda t: (thin_until(new.id, t, new.analysis.bpm), abs(t - want)),
-        ) or [0.0]
+        ways = bars_in(want) if any_bar else ways_in(want) or [first_phrase()]
         picks = [
-            (i + j, stop, bar, way)
+            (i + j + 5 * thin_opening(stop, w.at_s) + 20 * robs(stop), i, stop, bar, w)
             for i, (stop, (_, bar)) in enumerate(sorted(exits.items(), key=lambda x: x[1][0])[:16])
-            for j, way in enumerate(ways[:4])
+            for j, w in enumerate(ways[:ENTRIES])
         ]
-        for _, stop, bar, way in sorted(picks):
-            if ("last_line", round(bar, 2), round(way, 2)) in spent:
+        for _, _, stop, bar, into in sorted(picks, key=lambda pick: pick[:2]):
+            if {("last_line", round(bar, 2), t) for t in (round(into.at_s, 2), ANY_WAY)} & spent:
                 continue
-            ctx = context_for(old, new, bar, way, 1, stems, seed)
-            ctx = replace(ctx, exit_beat=(stop - bar) * ctx.out.bpm / 60)
-            why = f"last resort: any bar line. Its line ends at {stop:.1f}s. Incoming cue {way:.1f}s"
+            ctx = context_for(old, new, bar, into.at_s, 1, stems, seed)
+            stops_at = (stop - bar) * ctx.out.bpm / 60
+            ctx = replace(entered(ctx, into), exit_beat=stops_at)
+            why = f"any bar line. Its line ends at {stop:.1f}s. Incoming cue {into.at_s:.1f}s, {into.why}"
             return Choice("last_line", ctx, False, why)
         return None
 
     notes: list[str] = []
     if plan is not None and not skip and plan.transition != "drop_on_1":
-        if works(plan.transition):
+        if worn(plan.transition):
+            notes.append(f"{plan.transition} was planned but it played twice lately")
+        elif works(plan.transition):
             choice, no = attempt(plan.transition, plan.bars, f"the brain chose {plan.transition}")
             if choice and choice.name:
                 return (roll(choice, plan.bars) if REGISTRY[choice.name].tier == "clean" else None) or choice
@@ -311,7 +473,7 @@ def plan_transition(
     if not skip:
         clean += [("bass_swap", BLEND_BARS, "close enough in tempo to blend")]
     clean += [("drop_on_4", 1, "the new vocal picks up on beat 4")]
-    turn = [("echo_out", 1), ("filter_fade", 8)]
+    turn = [("echo_out", 1), ("filter_fade", 2)]
     if skip:
         turn = [("echo_out", 1)]
     else:  # least recently used first
@@ -322,7 +484,7 @@ def plan_transition(
     # Whatever ran last goes to the back of the line, so a set of similar songs isn't all one move.
     clean.sort(key=lambda option: option[0] in recent[-1:])
     if skip:  # even on a skip, try a short blend before the last resort
-        clean.extend([("filter_fade", 4, "short fade"), ("bass_swap", 4, "short blend")])
+        clean.extend([("filter_fade", 2, "short fade"), ("bass_swap", 4, "short blend")])
     clean.append(("drop_on_1", 1, "no other clean move fits"))
     clean = [option for option in clean if works(option[0])]
 
@@ -335,8 +497,12 @@ def plan_transition(
             return min(found, key=lands_at)
         return "no move has a bar line left"
 
+    clean.insert(len(clean) - 1 if works("drop_on_1") else len(clean), ("last_line", 1, "last resort"))
+    clean = [option for option in clean if works(option[0])]
+    # One that played twice lately waits for the others, but a bare cut is worse than a third time.
+    clean.sort(key=lambda option: (option[0] == "drop_on_1", worn(option[0])))
     for name, bars, why in clean:
-        choice, no = attempt(name, bars, why)
+        choice, no = attempt(name, bars, why) if name != "last_line" else (last_resort(), "no bar line left")
         if choice is None:
             notes.append(f"no {name}: {no}")
             continue
@@ -345,9 +511,4 @@ def plan_transition(
             return wilder
         extra = f" [{'; '.join(notes)}]" if notes else ""
         return Choice(choice.name, choice.ctx, choice.synced, choice.reason + extra)
-    if works("last_line"):
-        spot = last_resort()
-        if spot:
-            return roll(spot, 1) or replace(spot, reason=f"{spot.reason} [{'; '.join(notes)}]")
-        notes.append("no last_line: no bar line left")
     return "; ".join(notes)

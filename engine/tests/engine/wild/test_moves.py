@@ -239,16 +239,87 @@ def test_title_echo_keeps_the_old_beat_under_it():
         )  # fmt: skip
 
 
-def test_beat_repeat_is_a_bar_that_gets_denser_over_bass_and_kick():
-    from dj.engine.transitions.wild.rules import jump_db
+def test_beat_repeat_carries_the_change():
+    """The roll is on the old song, gets denser, and its last hit is the new song's first beat."""
+    from dj.engine.transitions.wild.tricks import ROLLS
 
-    *_, plan, heard = rendered("beat_repeat")
-    roll = next(c.at for c in plan.cues if c.name == "stutter")
-    inside = [c for c in plan.clips if c.deck == "b" and roll - 1e-6 <= c.at < roll + 4 - 1e-6]
-    chops = [c.beats for c in inside if c.source == "other"]
-    assert sum(chops) == 4 and chops == sorted(chops, reverse=True) and chops[0] / chops[-1] == 8
-    assert {c.source for c in inside if c.beats == 4} >= {"bass", "drums"}
-    assert abs(jump_db(heard.both, roll + 4)) <= 5
+    assert all(sum(sizes) == roll and sizes[-1] == 0.125 for roll, sizes in ROLLS.items())
+    *_, settings, plan, heard = rendered("beat_repeat")
+    land, begin = plan.land, plan.land - settings["roll"]
+    assert settings["roll"] in (4, 8)
+    hits = [c for c in plan.clips if c.deck == "a" and c.source == "other" and c.src == settings["hit"]]
+    roll, last = [c for c in hits if c.at < land - 1e-6], hits[-1]
+    assert roll[0].at == begin and last.at == land and last.gain[-1][1] == 0
+    for one, two in zip(roll, hits[1:], strict=True):
+        assert one.at + one.beats == two.at  # no silence between two of them
+    sizes = [c.beats for c in roll]
+    assert sizes == sorted(sizes, reverse=True) and sizes[0] == 1 and sizes[-1] == 0.125
+    for stem in ("bass", "drums"):  # kick and bass run until the drop
+        under = [c for c in plan.clips if c.deck == "a" and c.source == stem and c.src == settings["groove"]
+                 and c.beats == 4]  # fmt: skip
+        assert [c.at for c in under] == [begin + 4 * i for i in range(settings["roll"] // 4)]
+        assert all(min(g for _, g in c.gain) == 1 for c in under)
+    assert not [c for c in plan.clips if c.deck == "b" and c.at < land - 1 and c.source != "drums"]
+
+    made = heard.both
+    first = round((made.tempo.seconds(begin) - made.tempo.seconds(plan.start)) * SR)
+
+    def level(x):
+        return 10 * np.log10(np.mean(np.square(x)))
+
+    assert abs(level(made.audio[first : made.land]) - level(made.audio[first - 48000 : first])) < 4
+
+
+def test_the_roll_waits_for_the_end_of_the_line():
+    a, _, ctx, settings, *_ = rendered("beat_repeat")
+    assert a.words.finished(ctx.out.cue_s + settings["voice_end"] * 60 / ctx.out.bpm)
+    assert settings["voice_end"] <= settings["land"] - settings["roll"] + 4
+
+
+def test_a_voice_comes_in_only_where_a_line_begins(data):
+    """Backspin into Hello: its first line was already running, so the voice came in halfway through it."""
+    from dj.engine.transitions.wild.song import Part
+
+    b = data[1][95.0]
+    ctx = context(data[0], b, 8)
+    part = Part(ctx.in_)
+    line, after = part.src(b.words.words[0].start), None
+    for step in range(1, 200):
+        src = line + step / 10
+        voice = part.voice_in(src)
+        assert voice is not None and voice - src <= 32
+        assert b.words.finished(part.time(voice), 0.07)
+        after = after or voice
+    assert after > line + 1
+
+
+def test_a_trick_only_holds_the_voice_back_over_a_full_beat(data, monkeypatch):
+    from dj.analysis import stems
+    from dj.engine.transitions.wild.song import Part
+
+    b = data[1][95.0]
+    part = Part(context(data[0], b, 8).in_)
+    inside = part.src(b.words.words[1].start)
+    assert part.voice_in(inside) is not None
+    full = stems.stem_levels(b.song.id)
+    thin = {**full, "drums": [20] * len(full["drums"])}
+    monkeypatch.setattr(stems, "stem_levels", lambda _: thin)
+    assert part.voice_in(inside) is None
+
+
+def test_a_trick_does_not_leave_just_before_the_hook(data):
+    from dj.engine.transitions.wild.song import Part
+
+    a, b = data[0], data[1][95.0]
+    ctx = context(a, b, 8)
+    part = Part(replace(ctx.out, marks=(ctx.out.cue_s + 6,)))
+    beat = 60 / ctx.out.bpm
+    assert part.before_a_hook(5 / beat) and part.before_a_hook(6 / beat)
+    assert not part.before_a_hook(7 / beat) and not Part(ctx.out).before_a_hook(5 / beat)
+    free = REGISTRY["title_echo"].settings(ctx)
+    end = ctx.out.cue_s + free["land"] * beat
+    moved = REGISTRY["title_echo"].settings(replace(ctx, out=replace(ctx.out, marks=(end,))))
+    assert moved["land"] != free["land"]
 
 
 def test_stutter_borrows_a_beat_when_its_own_bar_is_empty(data, monkeypatch):
@@ -285,3 +356,85 @@ def test_old_drums_fill_a_rest_after_any_trick(data):
     assert max(c.at + c.beats for c in added) == plan.land + 8 <= more.tail_end
     made = mixdown(more, ctx, a.song.audio, b.song.audio, loader(a, b))
     assert np.allclose(made.audio[-480:, 1], b.song.audio[made.b_to - 480 : made.b_to, 1], atol=2e-3)
+
+
+@pytest.mark.parametrize("name", ["beat_repeat", "stutter"])
+def test_a_roll_may_not_be_louder_than_the_drop_it_leads_to(name, monkeypatch):
+    from dj.engine.transitions.wild import rules
+
+    a, b, ctx, _, plan, heard = rendered(name)
+    songs = a.song.audio, b.song.audio, heard.a
+    assert rules.jump_db(heard.both) >= -5
+    before = rules.veto(heard.both, ctx, *songs, name)
+    monkeypatch.setattr(rules, "jump_db", lambda *_: -6.0)
+    after = rules.veto(heard.both, ctx, *songs, name)
+    assert before is None and after is not None and "weaker than the roll" in after.what
+
+
+def rest(levels, at_s, long_s=0.5, voice=100):
+    """These stem levels with a rest of every instrument, where the voice sings on."""
+    from dj.analysis.stems import LEVEL_RATE
+
+    made = {name: list(row) for name, row in levels.items()}
+    for i in range(round(at_s * LEVEL_RATE), round((at_s + long_s) * LEVEL_RATE)):
+        for name in ("drums", "bass", "other"):
+            made[name][i] = 0
+        made["vocals"][i] = voice
+    return made
+
+
+def test_beat_repeat_does_not_mute_the_voice_across_a_rest(data, monkeypatch):
+    """Die Hard: the beat rests just before the roll, and the voice that fills the rest was muted."""
+    from dj.analysis import stems
+
+    a, _, ctx, settings, _ = play(data, "beat_repeat")
+    begin = settings["land"] - settings["roll"]
+    assert begin - settings["voice_end"] > 1
+    levels = stems.stem_levels(a.song.id)
+    at = ctx.out.cue_s + (begin - 1) * 60 / ctx.out.bpm
+    real = stems.stem_levels
+    monkeypatch.setattr(stems, "stem_levels", lambda tid: rest(levels, at) if tid == a.song.id else real(tid))
+    move = REGISTRY["beat_repeat"]
+    moved = move.settings(ctx)
+    assert moved["move"] == "beat_repeat", "it still finds a spot"
+    muted = moved["voice_end"], moved["land"] - moved["roll"]
+    assert not muted[0] < begin - 1 < muted[1]
+
+
+def test_a_new_voice_is_not_held_back_over_a_rest(data, monkeypatch):
+    """For The Night, title_echo: held back over the song's own rest, 0.33 s of nothing after the drop."""
+    from dj.analysis import stems
+    from dj.engine.transitions.wild.song import Part
+
+    b = data[1][95.0]
+    part = Part(context(data[0], b, 8).in_)
+    inside = part.src(b.words.words[1].start)
+    waits = part.voice_in(inside)
+    assert waits is not None
+    levels = stems.stem_levels(b.song.id)
+    for voice, fine in ((100, False), (0, True)):  # a rest without a voice is the song's own
+        made = rest(levels, part.time(waits) - 0.7, 0.3, voice)
+        monkeypatch.setattr(stems, "stem_levels", lambda _, made=made: made)
+        assert (part.voice_in(inside) is not None) == fine
+
+
+def test_a_roll_from_a_fuller_bar_comes_down_to_the_music_before_it(data, monkeypatch):
+    """Rack City: a breakdown, and then a roll 12 dB over it with the bass 18 dB up."""
+    from dj.analysis import stems
+    from dj.engine.transitions.wild.song import Part
+
+    a, _, ctx, settings, _ = play(data, "beat_repeat")
+    assert settings["bed"] == 1
+    begin = settings["land"] - settings["roll"]
+    levels = {k: list(v) for k, v in stems.stem_levels(a.song.id).items()}
+    first = round((ctx.out.cue_s + (begin - 8) * 60 / ctx.out.bpm) * stems.LEVEL_RATE)
+    last = round((ctx.out.cue_s + begin * 60 / ctx.out.bpm) * stems.LEVEL_RATE)
+    for name in ("drums", "bass", "other"):
+        levels[name][first:last] = [v * 0.35 for v in levels[name][first:last]]
+    real = stems.stem_levels
+    monkeypatch.setattr(stems, "stem_levels", lambda tid: levels if tid == a.song.id else real(tid))
+    lower = REGISTRY["beat_repeat"].settings(ctx)
+    part, begin = Part(ctx.out), lower["land"] - lower["roll"]
+    for stem in ("drums", "bass"):
+        roll = part.plays(stem, lower["groove"], lower["groove"] + 4) * lower["bed"]
+        assert roll < 1.5 * part.plays(stem, begin - 8, begin)

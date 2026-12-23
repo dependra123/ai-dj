@@ -87,7 +87,7 @@ def test_a_breath_inside_a_sentence_is_not_its_end():
     assert found.phrases[0].last_word == pytest.approx(3.3, abs=0.05)  # and that is the one to echo
 
 
-@pytest.mark.parametrize(("word", "over"), [("line.", True), ("line", False)])
+@pytest.mark.parametrize(("word", "over"), [("line.", True), ("line", False), ("", False)])
 def test_a_short_gap_ends_a_sentence_only_when_the_words_say_so(word, over):
     spans = [(1.0, 1.4), (1.45, 1.9), (2.14, 2.5), (2.55, 3.0), (3.05, 3.5), (3.55, 4.0)]
     texts = ["the", word, "then", "it", "goes", "on"]

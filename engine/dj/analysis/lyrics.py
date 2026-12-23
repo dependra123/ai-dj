@@ -136,7 +136,8 @@ class Lyrics(BaseModel):
                 done = False  # a word or two after a short gap still belong to this line
             else:
                 clear = gap >= max(0.3, 1.5 * usual)
-                done = clear or before in ".?!" or (gap >= 0.2 and (opens or before == ","))
+                # A comma after a short gap is a list or a half line, so it proves nothing.
+                done = clear or before in (".", "?", "!") or (gap >= 0.2 and opens)
             if done:
                 found.append((begin, until))
                 inside = []

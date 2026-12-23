@@ -154,6 +154,8 @@ class Side:
     bpm: float  # around the cue
     fold: float = 1.0  # song beats per plan beat: 0.5 or 2 when mixing half and double time
     stems: frozenset[str] = frozenset()
+    weak: tuple[float, ...] = ()  # seconds of the phrases that open thin or stop by themselves
+    marks: tuple[float, ...] = ()  # seconds where a hook or a line with the title begins
 
     def next_vocal(self, after: float = 0.0) -> float | None:
         """Plan beat where the next vocal line starts, at or after plan beat `after`."""
@@ -170,8 +172,9 @@ class TransitionContext:
     in_: Side
     bars: int  # requested length; at least the transition's min_bars
     seed: int = 0
-    exit_beat: float = 0.0  # echo_out may wait for a breath after the phrase starts
+    exit_beat: float = 0.0  # where the old voice stops, when that isn't where the move would stop it
     carry: int = 0  # bars of old drums over the drop needed at least, found once it was rendered
+    voice_beat: float = 0.0  # song beats from the incoming cue that play without its voice
 
     @property
     def in_bpm(self) -> float:

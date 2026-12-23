@@ -178,8 +178,9 @@ is 👂.
 
 ## Sample 10: the app by itself (Dec 23)
 
-Not hand-made: 11 tricks cut out of a 30-minute set the app mixed alone with Go crazy pressed for every pair. The listener
-hasn't heard it yet, so everything is 👂. Two reviewers judged it from measurements, before and after a round of fixes.
+Not hand-made: 11 tricks cut out of a 30-minute set the app mixed alone with Go crazy pressed for every pair. The listener's
+verdict: "most transitions are fine, you identified the weak ones", and "sometimes just randomly the music goes quiet in the
+middle of the song, for example 0:30 and 1:04". Two reviewers judged it from measurements, before and after a round of fixes.
 
 | Trick | First version | After the fixes |
 |---|---|---|
@@ -195,7 +196,36 @@ hasn't heard it yet, so everything is 👂. Two reviewers judged it from measure
    Check the words after the breath: a short gap followed by one or two more words belongs to the same line.
 3. Judge the first two seconds of the new song before choosing where to enter. A sparse intro makes any trick feel weak.
 4. Don't use the same trick three times in eleven changes, even when it is the best one each time.
-5. Two of the three weakest changes also had a tempo jump of more than 10%.
+5. The quiet spots at 0:31.7 and 1:04.3 were not in the app's mix. They were the fades and 0.7 s of silence put between the clips
+   of the reel, 11 times. Every other dip in the full set matches the original song. Never put silence in a sample: send an
+   unbroken mix, or join the clips on the beat.
+6. Two of the three weakest changes also had a tempo jump of more than 10%.
+
+## Sample 11: the app, 9 minutes unbroken (Dec 23)
+
+Listener: "7:12 it started really good, the best repeat, but then it just cut to the next song, but overall these were good."
+
+| Time | Change | Listener | Reviewer |
+|---|---|---|---|
+| 1:45 | Stutter, Die Hard to Just A Lil Bit | ✅ overall good | Weak: small gaps in the roll, sparse entry |
+| 3:44 | Filter fade, Just A Lil Bit to DIE TRYING | ✅ overall good | Broken: 14 s without kick and bass, leaves before the title line |
+| 5:00 | Echo out, DIE TRYING to Favorite Lie | ✅ overall good | Weak: about 1 s with one kick |
+| 5:57 | Title echo, Favorite Lie to Praise The Lord | ✅ overall good | Good |
+| 7:12 | Beat repeat, Praise The Lord to KEHLANI | ⚠️ great start, then a cut | Weak: cuts a list of lines, the real roll comes 21 s later |
+| 8:15 | Backspin, KEHLANI to Hello | ✅ overall good | Broken: the new voice starts partway through its line |
+| 8:52 | House flip, Hello to 2 MUCH $ | ✅ overall good | Good, but the file ends before the flip can be judged |
+
+**Lessons**
+1. A repeat has to carry the change: it gets denser and its last hit lands on the new song. A build that ends in a plain cut is a letdown.
+2. Don't leave just before the title line or in the middle of a list.
+3. A filter fade keeps the kick and lasts 2 bars at most.
+4. Check for holes above 300 Hz too. Bass can hide a hole that a phone plays as silence.
+5. The listener is more forgiving than the reviewer. Fix the reviewer's finds, but the listener's ear decides the order.
+
+## Sample 13: the new voices alone (Dec 23)
+
+Twelve voices split with BS-RoFormer, no mixing. Listener: "This is good" ✅. Earlier, against Demucs: "This model is better". Use
+these voices for every move that plays a voice on its own.
 
 ## For the app
 

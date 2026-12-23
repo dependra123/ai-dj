@@ -59,7 +59,7 @@ def test_rule_1_a_late_start_inside_a_word(handover):
     last = max(range(len(plan.clips)), key=lambda i: plan.clips[i].at)
     clip = plan.clips[last]
     broken = swap(plan, last, at=clip.at + 0.4, src=clip.src + 0.4, beats=clip.beats - 0.4)
-    assert any(p.rule == 1 and "b starts without a breath" in p.what for p in judge(a, b, ctx, broken))
+    assert any(p.rule == 1 and "b starts inside a line" in p.what for p in judge(a, b, ctx, broken))
 
 
 def test_rule_1_a_cut_between_two_words(handover):
@@ -248,3 +248,201 @@ def test_a_trick_may_not_take_the_old_song_away(pair):
     made = [mixdown(p, ctx, a.song.audio, b.song.audio, loader(a, b)) for p in (plan, cut)]
     lost = [lost_db(one, a.song.audio) for one in made]
     assert lost[0] < 5 < lost[1]
+
+
+@pytest.mark.parametrize(("name", "limited"), [
+    ("vocal_handover", True), ("tempo_jump", True), ("tone_play", True), ("house_flip", True),
+    ("beat_repeat", True), ("fake_drop", False), ("reverse_swell", False),
+])  # fmt: skip
+def test_more_tricks_keep_the_old_level_before_the_drop(data, name, limited):
+    from test_moves import play
+
+    from dj.engine.dsp import SR
+    from dj.engine.mixdown import mixdown
+    from dj.engine.transitions.wild.rules import lost_db, veto
+
+    a, b, ctx, _, plan = play(data, name)
+    outgoing = []
+    made = mixdown(plan, ctx, a.song.audio, b.song.audio, loader(a, b), outgoing)
+    beat = round(60 / made.tempo.bpm(plan.land - 0.5) * SR)
+    down = 10 ** ((lost_db(made, a.song.audio) - 6) / 20)
+    for part in (made.audio, outgoing[0]):  # 6 dB under the old song: too little to be a hole
+        part[made.land - beat : made.land] *= down
+    assert lost_db(made, a.song.audio) > 5
+    fault = veto(made, ctx, a.song.audio, b.song.audio, outgoing[0], name)
+    assert bool(fault and "more than 5 dB" in fault.what) == limited
+
+
+def test_a_slide_into_a_quiet_opening_is_a_fault(pair):
+    """In My Feelings into Mood Swings: no rest anywhere, but 12 beats 10 to 17 dB under the old song."""
+    from dj.engine.mixdown import mixdown
+    from dj.engine.transitions.wild.rules import holes, veto
+
+    a, b = pair
+    ctx = context(a, b, 1)
+    plan = REGISTRY["echo_out"].render(ctx)
+
+    def judged(gain):
+        new, outgoing = b.song.audio * np.float32(gain), []
+        made = mixdown(plan, ctx, a.song.audio, new, loader(a, b), outgoing)
+        return holes(made, a.song.audio, new), veto(made, ctx, a.song.audio, new, outgoing[0], "echo_out")
+
+    assert judged(1) == ([], None) and judged(0.5) == ([], None)
+    gaps, fault = judged(0.2)
+    assert not gaps and "under the old song" in fault.what
+
+
+@pytest.mark.parametrize(("key", "stems"), [
+    ("8A", {"drums", "other"}), ("9A", {"drums", "other"}), ("2A", {"drums"}),
+])  # fmt: skip
+def test_the_old_melody_is_only_carried_when_the_keys_fit(pair, key, stems):
+    a, b = pair
+    ctx = replace(context(a, b, 1), carry=2)
+    analysis = ctx.in_.analysis
+    tuned = analysis.model_copy(update={"key": analysis.key.model_copy(update={"camelot": key})})
+    ctx = replace(ctx, in_=replace(ctx.in_, analysis=tuned))
+    plan = REGISTRY["drop_on_1"].render(ctx)
+    assert {c.source for c in plan.clips if type(c.fn).__name__ == "ChopBeats"} == stems
+
+
+def filtered(pair, kind, hz, bars):
+    """The old song under a filter for some bars before the drop, over nothing else."""
+    from dj.engine.mixdown import mixdown
+    from dj.engine.transitions import Sweep
+
+    a, b = pair
+    ctx = context(a, b, 8)
+    land, on = 32.0, 32.0 - 4 * bars
+    plan = RenderPlan(
+        clips=(Clip("a", 0, land, 0, follow=False, gain=((land - 0.05, 1.0), (land, 0.0)), sweeps=(
+            Sweep(kind, ((on, hz),), wet=((on - 0.1, 0.0), (on, 1.0))),) if bars else ()),
+            Clip("b", land, 8, 0)),
+        tempo=((land, ctx.out.bpm), (land, ctx.in_bpm)), start=0, land=land, peak=land, end=land + 8,
+        tail_end=land + 8,
+    )  # fmt: skip
+    return mixdown(plan, ctx, a.song.audio, b.song.audio, loader(a, b)), a.song.audio, b.song.audio
+
+
+def test_a_long_fade_without_bass_is_a_fault(pair):
+    """14 s of filter with no kick or bass: every single rest was short, so nothing was found."""
+    from dj.engine.transitions.wild.rules import losses
+
+    assert losses(*filtered(pair, "hpf", 100, 0)) == []
+    assert any("below 150 Hz lost" in p.what for p in losses(*filtered(pair, "hpf", 600, 6)))
+    assert losses(*filtered(pair, "hpf", 600, 1)) == []  # a bar of it is a build
+
+
+def test_a_hole_the_bass_hides_is_a_fault(pair):
+    """27 dB gone above 300 Hz for a second while the bass played on."""
+    from dj.engine.transitions.wild.rules import losses
+
+    found = losses(*filtered(pair, "lpf", 60, 1))
+    assert any("missing from the old song above 300 Hz" in p.what for p in found)
+
+
+def held_back(pair, stems):
+    """The new song without its voice for two bars after the drop: only these stems, then all of it."""
+    from dj.engine.mixdown import mixdown
+
+    a, b = pair
+    ctx, land = context(a, b, 8), 16.0
+    beds = [Clip("b", land, 8, 0, source=stem) for stem in stems]
+    plan = RenderPlan(
+        clips=(Clip("a", 0, land, 0, follow=False), *beds, Clip("b", land + 8, 8, 8)),
+        tempo=((land, ctx.out.bpm), (land, ctx.in_bpm)), start=0, land=land, peak=land, end=land + 8,
+        tail_end=land + 16,
+    )  # fmt: skip
+    return mixdown(plan, ctx, a.song.audio, b.song.audio, loader(a, b)), a.song.audio, b.song.audio
+
+
+def test_a_voice_held_back_over_a_thin_beat_is_a_fault(pair):
+    """The Box came in without its voice, and for 2 s there was next to nothing left, 13 dB down."""
+    from dj.engine.transitions.wild.rules import losses
+
+    assert losses(*held_back(pair, ("drums", "bass", "other"))) == []
+    found = losses(*held_back(pair, ("bass",)))
+    assert any("after the drop" in p.what and "above 300 Hz" in p.what for p in found)
+
+
+@pytest.mark.parametrize("own_rest", [False, True])
+def test_a_muted_voice_may_not_uncover_a_silence(pair, own_rest):
+    """Die Hard rests, its next line fills the rest, and that line was muted: 0.5 s of nothing, 5 s before
+    the drop, where holes() doesn't look any more."""
+    from dj.engine.dsp import SR
+    from dj.engine.transitions.wild.rules import holes, silences
+
+    a, b = pair
+    ctx = context(a, b, 8)
+    plan = RenderPlan(
+        clips=(Clip("a", 0, 32, 0), Clip("b", 32, 24, 0)), tempo=((32, ctx.out.bpm), (32, ctx.in_bpm)),
+        start=0, land=32, peak=32, end=40, tail_end=56,
+    )  # fmt: skip
+    made = layers(plan, ctx, a.song.audio, b.song.audio, loader(a, b)).both
+    old, new = a.song.audio.copy(), b.song.audio.copy()
+    assert silences(made, old, new) == []
+    size = round(0.5 * SR)
+    early, late = round(made.land * 0.5), made.land + round(8 * SR)
+    for at in (early, late):
+        made.audio[at : at + size] = 0
+        made.audio[at + size // 2 : at + size // 2 + 480] = 0.1  # a single tick is no music
+    if own_rest:  # the songs are silent there too, for the whole of it
+        old[made.a_from + early : made.a_from + early + size] = 0
+        at = made.b_to - len(made.audio) + late
+        new[at : at + size] = 0
+    found = silences(made, old, new)
+    assert holes(made, old, new) == []
+    assert (found == []) if own_rest else sorted({round(p.beat) < 32 for p in found}) == [False, True]
+    assert all(p.beat > 32 for p in silences(made, old, new, before=False))
+
+
+def test_a_dip_just_before_the_drop_is_a_fault(pair):
+    """Rack City's own breakdown is 10 dB down, and the filter took 9 more."""
+    from dj.engine.dsp import SR
+    from dj.engine.transitions.wild.rules import sag_db
+
+    a, b = pair
+    ctx = context(a, b, 4)
+    plan = REGISTRY["echo_out"].render(ctx)
+    made = layers(plan, ctx, a.song.audio, b.song.audio, loader(a, b)).both
+    assert sag_db(made, a.song.audio) < 4
+    beat = round(60 / ctx.out.bpm * SR)
+    for beats in (6, 1.5):
+        dip = replace(made, audio=made.audio.copy())
+        dip.audio[made.land - round(beats * beat) : made.land] *= 0.25
+        old = a.song.audio.copy()
+        if beats == 6:  # the start of it comes before the mix
+            old[made.a_from + made.land - 6 * beat : made.a_from + made.land] *= 0.25
+        assert sag_db(dip, old) > 8
+
+
+def test_a_roll_stays_near_the_music_before_it(data):
+    from test_moves import play
+
+    from dj.engine.dsp import SR
+    from dj.engine.transitions.wild.rules import ROLL_DB, roll_db
+
+    a, b, ctx, settings, plan = play(data, "beat_repeat")
+    made = layers(plan, ctx, a.song.audio, b.song.audio, loader(a, b)).both
+    begin = settings["land"] - settings["roll"]
+    assert roll_db(made, a.song.audio, begin)[0] < 3
+    at = round((made.tempo.seconds(begin) - made.tempo.seconds(plan.start)) * SR)
+    made.audio[at : made.land] *= 2.5
+    assert min(roll_db(made, a.song.audio, begin)) > ROLL_DB
+
+
+def test_a_last_beat_that_falls_away_is_a_fault_of_the_old_song(pair):
+    """goosebumps lost 10 dB over its last 0.65 s."""
+    from dj.engine.dsp import SR
+    from dj.engine.mixdown import mixdown
+    from dj.engine.transitions.wild.rules import veto
+
+    a, b = pair
+    ctx = context(a, b, 1)
+    outgoing = []
+    made = mixdown(REGISTRY["echo_out"].render(ctx), ctx, a.song.audio, b.song.audio, loader(a, b), outgoing)
+    assert veto(made, ctx, a.song.audio, b.song.audio, outgoing[0], "echo_out") is None
+    last = slice(made.land - round(60 / ctx.out.bpm * SR), made.land)
+    for part in (made.audio, outgoing[0]):
+        part[last] *= 0.3
+    fault = veto(made, ctx, a.song.audio, b.song.audio, outgoing[0], "echo_out")
+    assert fault.old and np.isfinite(fault.weight)

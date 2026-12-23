@@ -1,0 +1,87 @@
+{
+  "type": "now_playing",
+  "deck": "b",
+  "track": {
+    "id": "b2b2b2b2b2b2b2b2",
+    "path": "C:\\Music\\Fixtures\\Neon Violet.mp3",
+    "title": "Neon Violet",
+    "artist": "Fixture Two",
+    "album": "Contract Fixtures",
+    "duration_s": 195.0,
+    "sample_rate": 48000,
+    "added_at": "2026-12-22T00:00:00Z"
+  },
+  "analysis_summary": {
+    "bpm": 140.0,
+    "camelot": "9A",
+    "key_name": "E minor",
+    "energy": 0.85,
+    "duration_s": 195.0,
+    "bars": 113
+  },
+  "palette": {
+    "track_id": "b2b2b2b2b2b2b2b2",
+    "version": 1,
+    "colors": [
+      {
+        "hex": "#C383FE",
+        "oklab": [
+          0.7242,
+          0.1077,
+          -0.146
+        ],
+        "weight": 0.3,
+        "role": "core"
+      },
+      {
+        "hex": "#FFD1EC",
+        "oklab": [
+          0.9079,
+          0.0591,
+          -0.0188
+        ],
+        "weight": 0.1,
+        "role": "edge"
+      },
+      {
+        "hex": "#FF68AF",
+        "oklab": [
+          0.7254,
+          0.195,
+          -0.0211
+        ],
+        "weight": 0.15,
+        "role": "glow"
+      },
+      {
+        "hex": "#4B2BD6",
+        "oklab": [
+          0.459,
+          0.0412,
+          -0.2349
+        ],
+        "weight": 0.1,
+        "role": "accent"
+      },
+      {
+        "hex": "#1A0530",
+        "oklab": [
+          0.1857,
+          0.0423,
+          -0.0692
+        ],
+        "weight": 0.35,
+        "role": "shadow"
+      }
+    ],
+    "is_monochrome": false
+  },
+  "vibe": {
+    "brightness": 0.46,
+    "saturation": 0.86,
+    "warmth": 0.1,
+    "contrast": 0.66,
+    "texture": 0.55
+  },
+  "cover_url": "/tracks/b2b2b2b2b2b2b2b2/cover"
+}

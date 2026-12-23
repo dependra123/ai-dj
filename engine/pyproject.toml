@@ -1,0 +1,89 @@
+[project]
+name = "dj"
+version = "0.1.0"
+description = "AI DJ engine: analysis, live mixing, set brain, local API"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "beat-this>=1.1.0",
+    "demucs>=4.1.0",
+    "fastapi>=0.168.4",
+    "faster-whisper>=1.2.1",
+    "librosa>=0.11.0",
+    "mutagen>=1.48.1",
+    "numpy>=1.26.4",
+    "pedalboard>=0.9.26",
+    "pillow>=13.0.0",
+    "pydantic>=2.14.4",
+    "pyloudnorm>=0.2.0",
+    "qrcode>=8.3.1",
+    "rapidfuzz>=4.0.1",
+    "scipy>=1.17.1",
+    "sounddevice>=0.5.6",
+    "soundfile>=0.14.0",
+    "torch>=2.11",
+    "torchaudio>=2.11",
+    "uvicorn[standard]>=0.58.0",
+    "ytmusicapi>=1.12.4",
+]
+
+[project.scripts]
+dj = "dj.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.9"]
+build-backend = "uv_build"
+
+[tool.uv]
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+
+[tool.uv.build-backend]
+module-name = "dj"
+module-root = ""
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "datamodel-code-generator>=0.116.0",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = [".worktrees", "dj/contracts.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "W"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["dj"]
+exclude = ['\.worktrees']
+disallow_untyped_defs = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = [
+    "beat_this.*", "demucs.*", "faster_whisper.*", "librosa.*", "mutagen.*", "pedalboard.*",
+    "pyloudnorm.*", "qrcode.*", "scipy.*", "sounddevice.*", "soundfile.*", "torchaudio.*", "ytmusicapi.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".worktrees", ".venv"]
+addopts = "-q --import-mode=importlib"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

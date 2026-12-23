@@ -1,0 +1,22 @@
+{
+  "name": "ai-dj",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "workspaces": [
+    "app"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w app --",
+    "dev:mock": "npm run dev:mock -w app --",
+    "build": "npm run build -w app",
+    "codegen": "node scripts/codegen.mjs",
+    "fixtures": "uv run --project engine python scripts/make_click.py && uv run --project engine python scripts/make_fixtures.py",
+    "lint": "npm run lint -w app",
+    "typecheck": "npm run typecheck -w app",
+    "test": "npm run test -w app"
+  }
+}

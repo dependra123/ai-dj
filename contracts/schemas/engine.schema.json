@@ -1,0 +1,715 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Engine",
+  "$defs": {
+    "Tier": {
+      "type": "string",
+      "enum": [
+        "clean",
+        "spicy",
+        "wild"
+      ]
+    },
+    "FxKind": {
+      "type": "string",
+      "enum": [
+        "riser",
+        "downlifter",
+        "impact",
+        "sweep",
+        "reverse_cymbal",
+        "tape_stop",
+        "vinyl",
+        "horn",
+        "drum_bridge",
+        "melodic_bridge"
+      ]
+    },
+    "PlannedTransition": {
+      "type": "object",
+      "properties": {
+        "from_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "to_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "transition": {
+          "type": "string",
+          "description": "Key in dj.engine.transitions.REGISTRY"
+        },
+        "out_at_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "in_at_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "bars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stretch_ratio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tier": {
+          "$ref": "#/$defs/Tier"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from_id",
+        "to_id",
+        "transition",
+        "out_at_s",
+        "in_at_s",
+        "bars",
+        "stretch_ratio",
+        "tier",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "RequestItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "track_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "requested_by": {
+          "type": "string"
+        },
+        "votes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hype": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "scheduled",
+            "played",
+            "rejected"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "track_id",
+        "requested_by",
+        "votes",
+        "hype",
+        "status",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "SetState": {
+      "type": "object",
+      "description": "What SetBuilder.next needs to pick the next track.",
+      "properties": {
+        "current_id": {
+          "anyOf": [
+            {
+              "$ref": "track.schema.json#/$defs/TrackId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "elapsed_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds since the set started"
+        },
+        "target_length_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "recent_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "track.schema.json#/$defs/TrackId"
+          },
+          "description": "Played in the last 2 hours, newest first"
+        },
+        "queue_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "track.schema.json#/$defs/TrackId"
+          }
+        },
+        "requests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RequestItem"
+          }
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "seed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "current_id",
+        "position_s",
+        "elapsed_s",
+        "target_length_s",
+        "recent_ids",
+        "queue_ids",
+        "requests",
+        "locked",
+        "seed"
+      ],
+      "additionalProperties": false
+    },
+    "ChaosContext": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "transitions_since_wild": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "both_analysed": {
+          "type": "boolean"
+        },
+        "stems_ready": {
+          "type": "boolean"
+        },
+        "bars_to_phrase": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cuts_vocal": {
+          "type": "boolean"
+        },
+        "energy_trend": {
+          "type": "string",
+          "enum": [
+            "falling",
+            "flat",
+            "rising"
+          ]
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WildCandidate"
+          }
+        },
+        "last_move": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "go_crazy": {
+          "type": "boolean"
+        },
+        "hype_request": {
+          "type": "boolean"
+        },
+        "seed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "level",
+        "transitions_since_wild",
+        "both_analysed",
+        "stems_ready",
+        "bars_to_phrase",
+        "cuts_vocal",
+        "energy_trend",
+        "candidates",
+        "last_move",
+        "go_crazy",
+        "hype_request",
+        "seed"
+      ],
+      "additionalProperties": false
+    },
+    "WildCandidate": {
+      "type": "object",
+      "properties": {
+        "move": {
+          "type": "string"
+        },
+        "fit": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "move",
+        "fit"
+      ],
+      "additionalProperties": false
+    },
+    "WildDecision": {
+      "type": "object",
+      "properties": {
+        "go": {
+          "type": "boolean"
+        },
+        "move": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "go",
+        "move",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "LibraryInfo": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "unset",
+            "missing",
+            "not_a_folder",
+            "unreadable",
+            "empty"
+          ]
+        },
+        "audio_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "audio_files",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ScanReport": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "unset",
+            "missing",
+            "not_a_folder",
+            "unreadable",
+            "empty"
+          ]
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "updated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicates": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScanError"
+          }
+        },
+        "track_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "folder",
+        "status",
+        "added",
+        "updated",
+        "removed",
+        "unchanged",
+        "duplicates",
+        "errors",
+        "track_count"
+      ],
+      "additionalProperties": false
+    },
+    "ScanError": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "PlaylistItem": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "title": {
+          "type": "string"
+        },
+        "artists": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "album": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "position",
+        "title",
+        "artists",
+        "album",
+        "duration_s"
+      ],
+      "additionalProperties": false
+    },
+    "PlaylistImport": {
+      "type": "object",
+      "properties": {
+        "playlist_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "imported_at": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlaylistItem"
+          }
+        }
+      },
+      "required": [
+        "playlist_id",
+        "name",
+        "imported_at",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "MatchEntry": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/PlaylistItem"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "$ref": "track.schema.json#/$defs/TrackId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "item",
+        "track_id",
+        "score"
+      ],
+      "additionalProperties": false
+    },
+    "MatchReport": {
+      "type": "object",
+      "properties": {
+        "playlist_id": {
+          "type": "string"
+        },
+        "matched": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MatchEntry"
+          }
+        },
+        "fuzzy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MatchEntry"
+          },
+          "description": "Score 75 to 89, needs the user's OK"
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MatchEntry"
+          }
+        }
+      },
+      "required": [
+        "playlist_id",
+        "matched",
+        "fuzzy",
+        "missing"
+      ],
+      "additionalProperties": false
+    },
+    "FxBankPlanItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FxKind"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "sa3-small-sfx",
+            "sa3-small-music"
+          ]
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "seeds": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "bpm_hint": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "model",
+        "prompt",
+        "seconds",
+        "seeds",
+        "bpm_hint"
+      ],
+      "additionalProperties": false
+    },
+    "FxBankPlan": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FxBankPlanItem"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "FxClip": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/FxKind"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "sa3-small-sfx",
+            "sa3-small-music",
+            "acestep"
+          ]
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hit_at_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "pitched": {
+          "type": "boolean"
+        },
+        "camelot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bpm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "lufs": {
+          "type": "number"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "kind",
+        "model",
+        "prompt",
+        "seed",
+        "duration_s",
+        "sample_rate",
+        "hit_at_s",
+        "pitched",
+        "camelot",
+        "bpm",
+        "lufs",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "FxRender": {
+      "type": "object",
+      "description": "The engine aligns hit_at_s to the target downbeat.",
+      "properties": {
+        "audio_path": {
+          "type": "string"
+        },
+        "start_offset_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "hit_at_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "stretch_ratio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "semitones": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "audio_path",
+        "start_offset_s",
+        "hit_at_s",
+        "stretch_ratio",
+        "semitones"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

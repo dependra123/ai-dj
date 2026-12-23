@@ -1,0 +1,87 @@
+{
+  "type": "now_playing",
+  "deck": "a",
+  "track": {
+    "id": "c3c3c3c3c3c3c3c3",
+    "path": "C:\\Music\\Fixtures\\Grey Area.mp3",
+    "title": "Grey Area",
+    "artist": "Fixture Three",
+    "album": "Contract Fixtures",
+    "duration_s": 210.0,
+    "sample_rate": 48000,
+    "added_at": "2026-12-22T00:00:00Z"
+  },
+  "analysis_summary": {
+    "bpm": 84.0,
+    "camelot": "2B",
+    "key_name": "F# major",
+    "energy": 0.35,
+    "duration_s": 210.0,
+    "bars": 73
+  },
+  "palette": {
+    "track_id": "c3c3c3c3c3c3c3c3",
+    "version": 1,
+    "colors": [
+      {
+        "hex": "#5FD6E6",
+        "oklab": [
+          0.8143,
+          -0.0962,
+          -0.0497
+        ],
+        "weight": 0.3,
+        "role": "core"
+      },
+      {
+        "hex": "#D8FBFF",
+        "oklab": [
+          0.9644,
+          -0.0331,
+          -0.0154
+        ],
+        "weight": 0.1,
+        "role": "edge"
+      },
+      {
+        "hex": "#7FE9F5",
+        "oklab": [
+          0.8747,
+          -0.0902,
+          -0.0422
+        ],
+        "weight": 0.15,
+        "role": "glow"
+      },
+      {
+        "hex": "#A9F3FF",
+        "oklab": [
+          0.9197,
+          -0.0655,
+          -0.0357
+        ],
+        "weight": 0.1,
+        "role": "accent"
+      },
+      {
+        "hex": "#121212",
+        "oklab": [
+          0.1822,
+          0.0,
+          0.0
+        ],
+        "weight": 0.35,
+        "role": "shadow"
+      }
+    ],
+    "is_monochrome": true
+  },
+  "vibe": {
+    "brightness": 0.47,
+    "saturation": 0.0,
+    "warmth": 0.0,
+    "contrast": 0.8,
+    "texture": 0.2
+  },
+  "cover_url": "/tracks/c3c3c3c3c3c3c3c3/cover"
+}

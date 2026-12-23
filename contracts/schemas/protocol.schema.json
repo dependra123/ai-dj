@@ -1,0 +1,940 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Protocol",
+  "$defs": {
+    "DeckState": {
+      "type": "object",
+      "description": "position_s is where the deck is at engine_ms. Extrapolate with rate while playing.",
+      "properties": {
+        "track_id": {
+          "anyOf": [
+            {
+              "$ref": "track.schema.json#/$defs/TrackId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "engine_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rate": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Playback speed against the original, 1 = untouched"
+        },
+        "gain": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "playing": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "track_id",
+        "position_s",
+        "engine_ms",
+        "rate",
+        "gain",
+        "playing"
+      ],
+      "additionalProperties": false
+    },
+    "QueueItem": {
+      "type": "object",
+      "properties": {
+        "track": {
+          "$ref": "track.schema.json#/$defs/Track"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "request"
+          ]
+        },
+        "votes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "track",
+        "source",
+        "votes"
+      ],
+      "additionalProperties": false
+    },
+    "AppState": {
+      "type": "object",
+      "properties": {
+        "deck_a": {
+          "$ref": "#/$defs/DeckState"
+        },
+        "deck_b": {
+          "$ref": "#/$defs/DeckState"
+        },
+        "queue": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueItem"
+          }
+        },
+        "chaos": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "playing": {
+          "type": "boolean"
+        },
+        "library_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "deck_a",
+        "deck_b",
+        "queue",
+        "chaos",
+        "locked",
+        "playing",
+        "library_count"
+      ],
+      "additionalProperties": false
+    },
+    "TrackListing": {
+      "type": "object",
+      "properties": {
+        "track": {
+          "$ref": "track.schema.json#/$defs/Track"
+        },
+        "palette": {
+          "anyOf": [
+            {
+              "$ref": "track.schema.json#/$defs/Palette"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "track",
+        "palette"
+      ],
+      "additionalProperties": false
+    },
+    "TrackDetail": {
+      "type": "object",
+      "properties": {
+        "track": {
+          "$ref": "track.schema.json#/$defs/Track"
+        },
+        "analysis": {
+          "anyOf": [
+            {
+              "$ref": "track.schema.json#/$defs/Analysis"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waveform": {
+          "anyOf": [
+            {
+              "$ref": "track.schema.json#/$defs/Waveform"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "palette": {
+          "anyOf": [
+            {
+              "$ref": "track.schema.json#/$defs/Palette"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vibe": {
+          "anyOf": [
+            {
+              "$ref": "track.schema.json#/$defs/Vibe"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "track",
+        "analysis",
+        "waveform",
+        "palette",
+        "vibe"
+      ],
+      "additionalProperties": false
+    },
+    "LockBody": {
+      "type": "object",
+      "properties": {
+        "locked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "locked"
+      ],
+      "additionalProperties": false
+    },
+    "ChaosBody": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      },
+      "required": [
+        "level"
+      ],
+      "additionalProperties": false
+    },
+    "QueueBody": {
+      "type": "object",
+      "properties": {
+        "track_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "at": {
+          "type": "string",
+          "enum": [
+            "next",
+            "end"
+          ]
+        }
+      },
+      "required": [
+        "track_id",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "GridBody": {
+      "type": "object",
+      "properties": {
+        "track_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "offset_s": {
+          "type": "number"
+        },
+        "downbeat_index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "track_id",
+        "offset_s",
+        "downbeat_index"
+      ],
+      "additionalProperties": false
+    },
+    "LibraryBody": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "PlaylistImportBody": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "PlaylistConfirmBody": {
+      "type": "object",
+      "properties": {
+        "playlist_id": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accept": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "playlist_id",
+        "position",
+        "accept"
+      ],
+      "additionalProperties": false
+    },
+    "PlaylistImportResult": {
+      "type": "object",
+      "properties": {
+        "import": {
+          "$ref": "engine.schema.json#/$defs/PlaylistImport"
+        },
+        "report": {
+          "$ref": "engine.schema.json#/$defs/MatchReport"
+        }
+      },
+      "required": [
+        "import",
+        "report"
+      ],
+      "additionalProperties": false
+    },
+    "Ok": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "LanTrack": {
+      "type": "object",
+      "description": "What phones see. Never includes file paths.",
+      "properties": {
+        "id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "artist",
+        "duration_s"
+      ],
+      "additionalProperties": false
+    },
+    "LanRequestBody": {
+      "type": "object",
+      "properties": {
+        "track_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "track_id",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "LanVoteBody": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id"
+      ],
+      "additionalProperties": false
+    },
+    "LanRequestResult": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "votes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "request_id",
+        "position",
+        "votes"
+      ],
+      "additionalProperties": false
+    },
+    "AnalysisSummary": {
+      "type": "object",
+      "properties": {
+        "bpm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "camelot": {
+          "type": "string"
+        },
+        "key_name": {
+          "type": "string"
+        },
+        "energy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Mean of energy_per_bar"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "bars": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "bpm",
+        "camelot",
+        "key_name",
+        "energy",
+        "duration_s",
+        "bars"
+      ],
+      "additionalProperties": false
+    },
+    "BeatInfo": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "phase": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bar_phase": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "is_downbeat": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "index",
+        "phase",
+        "bar_phase",
+        "is_downbeat"
+      ],
+      "additionalProperties": false
+    },
+    "TransitionProgress": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "engine.schema.json#/$defs/Tier"
+        },
+        "progress": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "name",
+        "tier",
+        "progress"
+      ],
+      "additionalProperties": false
+    },
+    "HelloEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "hello"
+        },
+        "engine_version": {
+          "type": "string"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_latency_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "engine_ms": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type",
+        "engine_version",
+        "sample_rate",
+        "output_latency_ms",
+        "engine_ms"
+      ],
+      "additionalProperties": false
+    },
+    "ClockEvent": {
+      "type": "object",
+      "description": "1 Hz. Decks are included so the UI can draw playheads.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "clock"
+        },
+        "engine_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "output_latency_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "deck_a": {
+          "$ref": "#/$defs/DeckState"
+        },
+        "deck_b": {
+          "$ref": "#/$defs/DeckState"
+        }
+      },
+      "required": [
+        "type",
+        "engine_ms",
+        "output_latency_ms",
+        "deck_a",
+        "deck_b"
+      ],
+      "additionalProperties": false
+    },
+    "TelemetryEvent": {
+      "type": "object",
+      "description": "60 Hz.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "telemetry"
+        },
+        "engine_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "audible_at_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "bands": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 16,
+          "maxItems": 16,
+          "description": "Log spaced 30 Hz to 16 kHz, before smoothing"
+        },
+        "bass": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mid": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "high": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "rms": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "onset": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "beat": {
+          "$ref": "#/$defs/BeatInfo"
+        },
+        "bpm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "energy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "crossfade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "0 = deck A only, 1 = deck B only"
+        },
+        "transition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TransitionProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "engine_ms",
+        "audible_at_ms",
+        "bands",
+        "bass",
+        "mid",
+        "high",
+        "rms",
+        "onset",
+        "beat",
+        "bpm",
+        "energy",
+        "crossfade",
+        "transition"
+      ],
+      "additionalProperties": false
+    },
+    "NowPlayingEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "now_playing"
+        },
+        "deck": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ]
+        },
+        "track": {
+          "$ref": "track.schema.json#/$defs/Track"
+        },
+        "analysis_summary": {
+          "$ref": "#/$defs/AnalysisSummary"
+        },
+        "palette": {
+          "$ref": "track.schema.json#/$defs/Palette"
+        },
+        "vibe": {
+          "$ref": "track.schema.json#/$defs/Vibe"
+        },
+        "cover_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Path on the control API, or null"
+        }
+      },
+      "required": [
+        "type",
+        "deck",
+        "track",
+        "analysis_summary",
+        "palette",
+        "vibe",
+        "cover_url"
+      ],
+      "additionalProperties": false
+    },
+    "NextUpEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "next_up"
+        },
+        "track": {
+          "$ref": "track.schema.json#/$defs/Track"
+        },
+        "palette": {
+          "$ref": "track.schema.json#/$defs/Palette"
+        },
+        "transition": {
+          "$ref": "engine.schema.json#/$defs/PlannedTransition"
+        },
+        "starts_in_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "palette",
+        "transition",
+        "starts_in_s"
+      ],
+      "additionalProperties": false
+    },
+    "TransitionEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "transition"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "start",
+            "peak",
+            "end"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "engine.schema.json#/$defs/Tier"
+        },
+        "from_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "to_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "bars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "starts_at_ms": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type",
+        "phase",
+        "name",
+        "tier",
+        "from_id",
+        "to_id",
+        "bars",
+        "starts_at_ms"
+      ],
+      "additionalProperties": false
+    },
+    "FxEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "fx"
+        },
+        "name": {
+          "type": "string",
+          "enum": [
+            "backspin",
+            "brake",
+            "stutter",
+            "echo",
+            "filter",
+            "drop",
+            "tag",
+            "riser",
+            "impact",
+            "ai_bridge",
+            "go_crazy"
+          ]
+        },
+        "at_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "at_ms",
+        "duration_ms",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "QueueEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "queue"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueItem"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "DecisionEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "decision"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "kind",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "error"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "EngineEvent": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HelloEvent"
+        },
+        {
+          "$ref": "#/$defs/ClockEvent"
+        },
+        {
+          "$ref": "#/$defs/TelemetryEvent"
+        },
+        {
+          "$ref": "#/$defs/NowPlayingEvent"
+        },
+        {
+          "$ref": "#/$defs/NextUpEvent"
+        },
+        {
+          "$ref": "#/$defs/TransitionEvent"
+        },
+        {
+          "$ref": "#/$defs/FxEvent"
+        },
+        {
+          "$ref": "#/$defs/QueueEvent"
+        },
+        {
+          "$ref": "#/$defs/DecisionEvent"
+        },
+        {
+          "$ref": "#/$defs/ErrorEvent"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "type"
+      }
+    }
+  }
+}

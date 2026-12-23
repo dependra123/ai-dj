@@ -1,0 +1,36 @@
+[project]
+name = "sa3-tool"
+version = "0.1.0"
+description = "Offline Stable Audio 3 Small (SFX and Music) on CPU. Kept apart from the engine's venv."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "stable-audio-3",
+    "torch==2.7.1",
+    "torchaudio==2.7.1",
+    "soundfile>=0.13.1",
+    "huggingface-hub>=1.7.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.9"]
+build-backend = "uv_build"
+
+[tool.uv]
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+
+[tool.uv.build-backend]
+module-name = "sa3"
+module-root = ""
+
+[tool.uv.sources]
+stable-audio-3 = { git = "https://github.com/Stability-AI/stable-audio-3", rev = "4007b6f2987bcb760626c2b4ae3e3541753984e9" }
+torch = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.ruff]
+extend = "../../engine/pyproject.toml"

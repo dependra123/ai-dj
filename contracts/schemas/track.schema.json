@@ -1,0 +1,491 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Track",
+  "$defs": {
+    "TrackId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$",
+      "description": "First 16 hex of sha1(ascii decimal file size + first 1 MB + last 1 MB)."
+    },
+    "Track": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/TrackId"
+        },
+        "path": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "album": {
+          "type": "string"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "added_at": {
+          "type": "string",
+          "description": "ISO 8601, UTC"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "title",
+        "artist",
+        "album",
+        "duration_s",
+        "sample_rate",
+        "added_at"
+      ],
+      "additionalProperties": false
+    },
+    "TimeSpan": {
+      "type": "object",
+      "description": "Seconds in track time.",
+      "properties": {
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    },
+    "Section": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "label": {
+          "type": "string",
+          "enum": [
+            "intro",
+            "verse",
+            "hook",
+            "bridge",
+            "outro",
+            "unknown"
+          ]
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "MusicalKey": {
+      "type": "object",
+      "properties": {
+        "camelot": {
+          "type": "string",
+          "pattern": "^(1[0-2]|[1-9])[AB]$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "camelot",
+        "name",
+        "confidence"
+      ],
+      "additionalProperties": false
+    },
+    "GridOverride": {
+      "type": "object",
+      "properties": {
+        "offset_s": {
+          "type": "number"
+        },
+        "downbeat_index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "offset_s",
+        "downbeat_index"
+      ],
+      "additionalProperties": false
+    },
+    "Analysis": {
+      "type": "object",
+      "properties": {
+        "track_id": {
+          "$ref": "#/$defs/TrackId"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bpm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "bpm_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "beats": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "downbeats": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "phrases": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Indexes into downbeats where an 8-bar phrase starts"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Section"
+          }
+        },
+        "energy_per_bar": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "vocal_spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimeSpan"
+          }
+        },
+        "vocal_free": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimeSpan"
+          }
+        },
+        "vocal_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Low until spans come from the vocal stem"
+        },
+        "key": {
+          "$ref": "#/$defs/MusicalKey"
+        },
+        "loudness_lufs": {
+          "type": "number"
+        },
+        "gain_db_to_target": {
+          "type": "number"
+        },
+        "grid_override": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridOverride"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "track_id",
+        "version",
+        "bpm",
+        "bpm_confidence",
+        "beats",
+        "downbeats",
+        "phrases",
+        "sections",
+        "energy_per_bar",
+        "vocal_spans",
+        "vocal_free",
+        "vocal_confidence",
+        "key",
+        "loudness_lufs",
+        "gain_db_to_target"
+      ],
+      "additionalProperties": false
+    },
+    "Waveform": {
+      "type": "object",
+      "description": "Peaks for drawing a whole track. Bins are equal slices of duration_s.",
+      "properties": {
+        "track_id": {
+          "$ref": "#/$defs/TrackId"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "peaks": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "low": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "Energy under 200 Hz, same bins"
+        }
+      },
+      "required": [
+        "track_id",
+        "version",
+        "duration_s",
+        "peaks",
+        "low"
+      ],
+      "additionalProperties": false
+    },
+    "Stems": {
+      "type": "object",
+      "description": "Paths to 44.1 kHz FLAC, null until the stem pass has run.",
+      "properties": {
+        "track_id": {
+          "$ref": "#/$defs/TrackId"
+        },
+        "drums": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bass": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vocals": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "other": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "track_id",
+        "drums",
+        "bass",
+        "vocals",
+        "other"
+      ],
+      "additionalProperties": false
+    },
+    "CoverArt": {
+      "type": "object",
+      "properties": {
+        "track_id": {
+          "$ref": "#/$defs/TrackId"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "embedded",
+            "folder",
+            "none"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha1": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "track_id",
+        "source",
+        "path",
+        "sha1",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "PaletteColor": {
+      "type": "object",
+      "properties": {
+        "hex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "oklab": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "core",
+            "edge",
+            "glow",
+            "accent",
+            "shadow"
+          ]
+        }
+      },
+      "required": [
+        "hex",
+        "oklab",
+        "weight",
+        "role"
+      ],
+      "additionalProperties": false
+    },
+    "Palette": {
+      "type": "object",
+      "description": "Exactly one colour per role.",
+      "properties": {
+        "track_id": {
+          "$ref": "#/$defs/TrackId"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "colors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PaletteColor"
+          },
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "is_monochrome": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "track_id",
+        "version",
+        "colors",
+        "is_monochrome"
+      ],
+      "additionalProperties": false
+    },
+    "Vibe": {
+      "type": "object",
+      "properties": {
+        "brightness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "saturation": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "warmth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "contrast": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "texture": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "brightness",
+        "saturation",
+        "warmth",
+        "contrast",
+        "texture"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

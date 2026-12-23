@@ -1,0 +1,19 @@
+/* Scaffold styles. Job F replaces them. */
+:root {
+  --bg: #07080b;
+  color-scheme: dark;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.title-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 36px;
+  -webkit-app-region: drag;
+}

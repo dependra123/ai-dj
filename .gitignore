@@ -1,0 +1,56 @@
+.worktrees/
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+out/
+dist/
+*.tsbuildinfo
+*.log
+.sandbox/
+
+# Music and any other audio. scripts/make_click.py makes the one test track.
+test_audio/
+/library/
+/music/
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.opus
+*.webm
+*.ogg
+*.aac
+*.aiff
+*.wma
+
+# Model weights
+/models/
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.gguf
+*.safetensors
+
+# Caches and local data
+cache/
+.cache/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Keys, tokens and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.token
+credentials*.json
+secrets*
+.claude/settings.local.json

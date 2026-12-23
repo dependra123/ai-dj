@@ -48,8 +48,11 @@ class FakeEngine(Engine):
     def set_chaos(self, level):
         self.calls.append(("chaos", level))
 
-    def queue(self, track_id, at):
+    def queue(self, track_id, at, *, source="auto", votes=0):
         self.calls.append(("queue", track_id, at))
+
+    def set_votes(self, track_id, votes):
+        self.calls.append(("votes", track_id, votes))
 
     def nudge_grid(self, track_id, offset_s, downbeat_index):
         self.calls.append(("grid", track_id, offset_s, downbeat_index))
@@ -62,7 +65,7 @@ class FakeEngine(Engine):
 class UnbuiltEngine(FakeEngine):
     """An engine whose controls aren't written yet. Never opens a sound device."""
 
-    def _missing(self, *args):
+    def _missing(self, *args, **kwargs):
         raise NotImplementedError("job B")
 
     play = pause = skip = go_crazy = queue = _missing

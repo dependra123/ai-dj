@@ -177,6 +177,7 @@ class Engine:
         self._no_exit: Solo | None = None  # a song found to have no way out, so we don't keep trying
         self._dirty = False  # there may be a better next song than _next
         self._redo = False  # _next must be rendered again even if the song stays the same
+        self.skips = 0  # presses that asked to leave a song, ever
         self._skip = False  # leave soon. Holds for every render until the next song takes over
         self._force_wild = False  # the same, until a transition made for it takes over
         self._locked = False
@@ -256,6 +257,7 @@ class Engine:
         with self._state:
             if not self._skip:
                 self._skip = self._dirty = self._redo = True
+                self.skips += 1
             self._load_after = 0.0  # somebody is asking, so try now
         self._wake.set()
 
@@ -284,12 +286,54 @@ class Engine:
             if at == "next":
                 self._queue.insert(0, item)
                 self._dirty = True
-            else:
+            elif source == "request":
+                if any(i.track.id == track_id for i in self._queue):
+                    return  # it is coming up already
                 self._queue.append(item)
+                self._rank_requests()
+            else:  # the listener's own songs come before what phones ask for
+                places = (n for n, i in enumerate(self._queue) if i.source == "request")
+                first = next(places, len(self._queue))
+                self._queue.insert(first, item)
+                self._dirty = self._dirty or (first == 0 and len(self._queue) > 1)
+            if at == "end":
                 # A song the engine picked by itself gives way to one somebody asked for.
                 self._dirty = self._dirty or (self._next is not None and self._next.item not in self._queue)
         self._send_queue()
         self._wake.set()
+
+    def set_votes(self, track_id: str, votes: int) -> None:
+        """New votes for a song a phone asked for."""
+        with self._state:
+            item = next((i for i in self._queue if i.track.id == track_id and i.source == "request"), None)
+            if item is None:
+                return
+            item.votes = votes
+            self._rank_requests()
+        self._send_queue()
+        self._wake.set()
+
+    def _rank_requests(self) -> None:
+        """Requests share the places they hold in the queue, most votes first. Call with _state held."""
+        head = self._queue[0]
+        ranked = iter(sorted((i for i in self._queue if i.source == "request"), key=lambda i: -i.votes))
+        self._queue = [next(ranked) if i.source == "request" else i for i in self._queue]
+        self._dirty = self._dirty or self._queue[0] is not head
+
+    def asked_for(self) -> set[str]:
+        """Queued songs, the one lined up and the one playing, with those set aside while a drive is lost."""
+        with self._state:
+            asked = {i.track.id for i in (*self._queue, *self._dropped)}
+            asked |= {self._next.item.track.id} if self._next else set()
+            return asked | ({self._on_air.song.id} if self._on_air else set())
+
+    def unplayable(self) -> set[str]:
+        """Songs that wouldn't load a moment ago."""
+        return set(self._failing())
+
+    def note(self, kind: str, reason: str) -> None:
+        """Add a line to the app's log."""
+        self._decide(kind, reason)
 
     def set_chaos(self, level: int) -> None:
         if not 0 <= level <= 3:

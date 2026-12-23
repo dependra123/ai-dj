@@ -57,7 +57,7 @@ def _read_with_ffmpeg(path: Path) -> tuple[np.ndarray, int]:
         wav = os.path.join(folder, "decoded.wav")
         command = ["ffmpeg", "-v", "error", "-nostdin", "-i", os_path(path), "-vn"]
         command += ["-acodec", "pcm_f32le", wav]
-        done = subprocess.run(command, capture_output=True)
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True)
         if done.returncode != 0:
             raise RuntimeError(f"Can't decode {path}: {done.stderr.decode(errors='replace').strip()}")
         return _read_soundfile(os_path(Path(wav)))

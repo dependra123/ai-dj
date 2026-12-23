@@ -12,6 +12,11 @@ BPM_SLACK = 0.005  # half a unit at the two-decimal output precision
 BEATS_PER_BAR = 4
 FIT_TOLERANCE_S = 0.04
 CONSTANT_SHARE = 0.85  # beats that must sit on one tempo before the song counts as constant
+MIXED_SHARE = 0.75  # the same when the detector switched, if nearly all beats sit on quarters of the grid
+MIXED_FITTING = 0.9
+MIXED_BEATS = 32  # fewer than this can line up by chance
+SEARCH = 0.05  # how far around the usual gap to look for a steady tempo
+EXTRA_SHARE = 0.6  # most extra in-between beats, next to real ones, that still show which are real
 
 
 @dataclass
@@ -33,7 +38,10 @@ def build_grid(raw: np.ndarray, start_s: float, end_s: float) -> Grid:
     if len(raw) < 8:
         raise ValueError("Too few beats found to build a grid")
     period, origin, share = _fit_constant(raw)
-    if share >= CONSTANT_SHARE:
+    mixed = _fit_mixed(raw) if share < CONSTANT_SHARE else None
+    if mixed is not None:
+        period, origin, share = mixed
+    if mixed is not None or share >= CONSTANT_SHARE:
         first = int(np.ceil((start_s - origin - FIT_TOLERANCE_S) / period))
         last = int(np.floor((end_s - origin + FIT_TOLERANCE_S) / period))
         beats = origin + period * np.arange(first, last + 1)
@@ -43,6 +51,49 @@ def build_grid(raw: np.ndarray, start_s: float, end_s: float) -> Grid:
     period = float(np.median(np.diff(beats)))
     steady = float(np.mean(np.abs(np.diff(beats) - period) <= FIT_TOLERANCE_S))
     return Grid(beats, 60.0 / period, 0.4 * steady, False)
+
+
+def _fit_mixed(raw: np.ndarray) -> tuple[float, float, float] | None:
+    """One steady tempo where the detector counted double for part of the song, as busy hi-hats make it do.
+
+    Search for the grid of half beats that the detected beats line up with best, then keep the half of it
+    that runs through the whole song. If both halves hold a similar number of beats, it isn't clear which
+    are the real ones, so leave the song alone.
+    """
+    guess = float(np.median(np.diff(raw))) / 2
+    if len(raw) < MIXED_BEATS or guess <= 0:
+        return None
+    # Steps so fine that the last beat moves by less than a tenth of a period from one to the next.
+    count = int(min(5000, max(50, 20 * SEARCH * (raw[-1] - raw[0]) / guess)))
+    periods = guess * np.linspace(1 - SEARCH, 1 + SEARCH, count)
+    aligned = [abs(np.exp(2j * np.pi * raw / p).mean()) for p in periods]
+    half = float(periods[int(np.argmax(aligned))])
+    origin = float(np.angle(np.exp(2j * np.pi * raw / half).mean()) / (2 * np.pi) * half)
+    for _ in range(5):
+        index = np.round((raw - origin) / half)
+        near = np.abs(raw - origin - index * half) <= FIT_TOLERANCE_S
+        if near.sum() < 8:
+            return None
+        half, origin = (float(v) for v in np.polyfit(index[near], raw[near], 1))
+    index = np.round((raw - origin) / half).astype(int)
+    near = np.abs(raw - origin - index * half) <= FIT_TOLERANCE_S
+    share = float(np.mean(near))
+    slots = [set(index[near & (index % 2 == side)].tolist()) for side in (0, 1)]
+    side = int(len(slots[1]) > len(slots[0]))
+    real, extra = slots[side], slots[1 - side]
+    # A part heard on the off-beat still sits on quarters of the grid. A part at another tempo drifts across
+    # them. The quarters are close together at a high tempo, so the tolerance shrinks with them.
+    quarter = half / 2
+    drift = np.abs(raw - origin - np.round((raw - origin) / quarter) * quarter)
+    fitting = float(np.mean(drift <= min(FIT_TOLERANCE_S, max(0.012, 0.17 * quarter))))
+    drifting = drift[-MIXED_BEATS:] > min(FIT_TOLERANCE_S, max(0.012, 0.17 * quarter))
+    if drifting.mean() > 0.5:  # it ends at another tempo, and the end is where songs are mixed
+        return None
+    if share < MIXED_SHARE or fitting < MIXED_FITTING or len(extra) > EXTRA_SHARE * len(real):
+        return None
+    # In-between beats with no real beat beside them may mean the beat moved over, so trust the grid less.
+    alone = sum(1 for i in extra if i - 1 not in real and i + 1 not in real)
+    return 2 * half, origin + half * side, share * (1 - min(1.0, 2 * alone / len(raw)))
 
 
 def _fit_constant(raw: np.ndarray) -> tuple[float, float, float]:

@@ -42,7 +42,7 @@ def test_engine_is_stopped_after_the_calls_into_it(engine, songs, monkeypatch, s
     monkeypatch.setattr(guard, "run", keep)
     started, resume = threading.Event(), threading.Event()
 
-    def queue(track_id, at):
+    def queue(track_id, at, *, source="auto", votes=0):
         started.set()
         resume.wait(20)
         engine.calls.append("queued")

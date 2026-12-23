@@ -159,7 +159,7 @@ def create_lan_app(
     def vote(body: LanVoteBody, request: Request) -> LanRequestResult:
         try:
             with writes.running():
-                reply = desk.vote(body.request_id, voter(request))
+                reply = desk.vote(body.request_id, voter(request), engine)
                 notify()
         except LookupError:
             raise HTTPException(404, "That request has already played.") from None

@@ -130,7 +130,7 @@ def test_requests_live_in_the_library(engine, songs):
 
 
 def test_a_request_the_engine_refuses_is_rejected(engine, songs):
-    def refuse(track_id, at):
+    def refuse(track_id, at, *, source="auto", votes=0):
         raise LookupError(track_id)
 
     engine.queue = refuse
@@ -145,7 +145,7 @@ def test_no_lock_is_held_while_calling_the_engine_or_library(engine, songs, monk
     checked = []
 
     def unlocked(wrapped):
-        def call(*args):
+        def call(*args, **kwargs):
             assert not desk._lock.locked()
             checked.append(wrapped)
             return wrapped(*args)
@@ -156,7 +156,7 @@ def test_no_lock_is_held_while_calling_the_engine_or_library(engine, songs, monk
         real = getattr(dj.brain.Library, name)
         monkeypatch.setattr(dj.brain.Library, name, unlocked(real))
 
-    def queue(track_id, at):
+    def queue(track_id, at, *, source="auto", votes=0):
         # What a real engine may do: tell subscribers from another thread and wait for it.
         other = threading.Thread(target=desk.waiting, daemon=True)
         other.start()
@@ -218,7 +218,7 @@ def test_unaccepted_request_is_hidden(engine, songs):
     ann, bo = phone(app, "10.0.0.1"), phone(app, "10.0.0.2")
     observed = []
 
-    def refuse(track_id, at):
+    def refuse(track_id, at, *, source="auto", votes=0):
         observed.append("asked by Ann" in bo.get("/").text)
         observed.append(bo.post("/api/vote", json={"request_id": "r0"}).status_code)
         raise LookupError(track_id)
@@ -247,14 +247,14 @@ def test_shared_address_votes_and_limit(engine, songs):
 def test_a_started_song_is_not_left_waiting(engine, songs, now_playing):
     """The engine may start a song before its queue() call has returned."""
     app = create_app(engine, "t")
-    engine.queue = lambda track_id, at: engine.emit(now_playing(songs[1]))
+    engine.queue = lambda track_id, at, **kwargs: engine.emit(now_playing(songs[1]))
     client = phone(lan(engine, app.state.desk), "10.0.0.1")
     assert client.post("/api/request", json={"track_id": ID, "name": "Ann"}).json()["position"] == 0
     assert songs.requests[0].status == "played"
 
 
 def test_refused_request_stays_hidden(engine, songs, monkeypatch):
-    def refuse(track_id, at):
+    def refuse(track_id, at, *, source="auto", votes=0):
         raise LookupError(track_id)
 
     def cannot(self, request_id, status):
@@ -273,7 +273,7 @@ def test_unreadable_list_after_commit_keeps_success(engine, songs, monkeypatch):
     def cannot(self):
         raise OSError("database is locked")
 
-    def accept(track_id, at):
+    def accept(track_id, at, *, source="auto", votes=0):
         monkeypatch.setattr(dj.brain.Library, "requests", cannot)
 
     engine.queue = accept

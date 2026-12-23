@@ -57,7 +57,7 @@ class RequestDesk:
         waiting = self.waiting()
         existing = next((r for r in waiting if r.track_id == track.id), None)
         if existing:
-            return self.vote(existing.id, phone)
+            return self.vote(existing.id, phone, engine)
         with self._lock:
             if track.id in self._adding:
                 raise Busy
@@ -70,7 +70,7 @@ class RequestDesk:
                 raise ListFull
             item = catalog.add_request(track.id, name)
             try:
-                engine.queue(track.id, "end")
+                engine.queue(track.id, "end", source="request", votes=item.votes)
             except Exception:
                 with self._lock:
                     self._refused.add(item.id)
@@ -83,7 +83,7 @@ class RequestDesk:
                 self._adding.discard(track.id)
         return self._result(item)
 
-    def vote(self, request_id: str, phone: str) -> LanRequestResult:
+    def vote(self, request_id: str, phone: str, engine: Engine | None = None) -> LanRequestResult:
         """One vote per phone. LookupError if the request isn't waiting."""
         item = next((r for r in self.waiting() if r.id == request_id), None)
         if item is None:
@@ -99,6 +99,8 @@ class RequestDesk:
                 with self._lock:
                     self._voted.discard(key)
                 raise
+            if engine:
+                engine.set_votes(item.track_id, item.votes)
         return self._result(item)
 
     def _or_nothing(self, read: Callable[[], list[RequestItem]]) -> list[RequestItem]:

@@ -10,7 +10,6 @@ import os
 import re
 import secrets
 import socket
-import sys
 import threading
 import time
 from collections.abc import Awaitable, Callable
@@ -46,6 +45,7 @@ from dj.contracts import (
 )
 from dj.engine import Engine
 from dj.files import library_info, os_path
+from dj.lifeline import exit_when_stdin_closes
 from dj.server import catalog, guard
 from dj.server.book import RequestDesk
 from dj.server.hub import MAX_QUEUED, Client, Hub
@@ -434,18 +434,6 @@ def create_app(
     return app
 
 
-def _exit_when_stdin_closes() -> None:
-    """The desktop app holds our stdin open, so end-of-file means it has gone, even after a crash."""
-
-    def watch() -> None:
-        with contextlib.suppress(OSError, ValueError):
-            while sys.stdin.buffer.read(1):
-                pass
-        os._exit(0)
-
-    threading.Thread(target=watch, daemon=True, name="parent-watch").start()
-
-
 def _start_engine(engine: Engine, events: Events) -> None:
     try:
         engine.start()
@@ -475,7 +463,7 @@ def serve(
     lan.bind()
     events.lan_error = lan.error
     if exit_with_parent:
-        _exit_when_stdin_closes()
+        exit_when_stdin_closes()
     print(f"READY {listener.getsockname()[1]}", flush=True)
     writes: guard.Mutations = app.state.mutations
     lan.start(create_lan_app(engine, app.state.desk, events.queue_changed, mutations=writes))

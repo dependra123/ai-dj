@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 import sys
 from pathlib import Path
 
 from dj.config import load_config, to_path
+from dj.lifeline import exit_when_stdin_closes, leave
 
 
 def _path(text: str) -> Path:
@@ -21,6 +23,10 @@ def _parser() -> argparse.ArgumentParser:
     cmd = commands.add_parser("analyze", help="analyse a file or folder and cache the result")
     cmd.add_argument("target", type=_path)
     cmd.add_argument("--force", action="store_true")
+
+    cmd = commands.add_parser("prepare", help="measure the library's new songs (the app runs this)")
+    cmd.add_argument("folder", type=_path)
+    cmd.add_argument("--exit-with-parent", action="store_true", help="quit when stdin closes")
 
     cmd = commands.add_parser("blend", help="render a transition between two songs")
     cmd.add_argument("a", type=_path)
@@ -59,9 +65,29 @@ def run(args: argparse.Namespace) -> int:
     config = load_config()
     match args.command:
         case "serve":
-            from dj.server import serve
+            from dj.session import Session
 
-            serve(args.port, args.token, exit_with_parent=args.exit_with_parent)
+            Session(config).serve(args.port, args.token, exit_with_parent=args.exit_with_parent)
+            leave()
+        case "prepare":
+            from dj import analysis, art
+            from dj.brain import Library
+
+            if args.exit_with_parent:
+                exit_when_stdin_closes()
+            library = Library(config.db_path)
+            wanted = [t for t in library.tracks() if analysis.load_cached(t.id) is None]
+            songs = [Path(t.path) for t in wanted if args.folder in Path(t.path).parents]
+            for song in songs:  # quick, so colours show up first
+                try:
+                    art.palette(art.extract_cover(song))
+                except Exception as error:
+                    print(f"{song.name}: no colours: {error}", file=sys.stderr)
+            results = analysis.analyze_many(songs, workers=2, quiet=True)
+            code = 1 if any(r.error for r in results) else 0
+            if args.exit_with_parent:
+                leave(code)
+            return code
         case "analyze":
             from dj import analysis
             from dj.files import iter_audio_files
@@ -122,4 +148,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()  # the packaged app starts itself again for each analysis process
     sys.exit(main())

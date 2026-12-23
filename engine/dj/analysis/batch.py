@@ -5,6 +5,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sys
+import threading
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -82,6 +83,19 @@ def _one(path: Path, force: bool) -> Analysis | str:
         return f"{type(error).__name__}: {error}"
 
 
+def _start_worker(threads: int) -> None:
+    """Runs first in each pool process. Without the watch they stay behind when their parent is killed."""
+    parent = multiprocessing.parent_process()
+
+    def watch() -> None:
+        if parent is not None:
+            parent.join()
+            os._exit(0)
+
+    threading.Thread(target=watch, daemon=True, name="parent-watch").start()
+    _limit_threads(threads)
+
+
 def _limit_threads(threads: int) -> None:
     os.environ.update({name: str(threads) for name in _THREAD_SETTINGS})
     import torch
@@ -102,7 +116,7 @@ def _run(jobs: list[tuple[str, Path]], force: bool, workers: int) -> Iterable[tu
     with _POOL_LOCK:
         context = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(
-            workers, mp_context=context, initializer=_limit_threads, initargs=(threads,)
+            workers, mp_context=context, initializer=_start_worker, initargs=(threads,)
         ) as pool:
             futures = {pool.submit(_one, path, force): tid for tid, path in jobs}
             for future in as_completed(futures):

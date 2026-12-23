@@ -207,7 +207,12 @@ def get_analysis(config: Config, tid: str, path: Path) -> Analysis:
         return found
     launcher = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "dj"]
     flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    done = subprocess.run([*launcher, "analyze", str(path)], capture_output=True, creationflags=flags)
+    done = subprocess.run(
+        [*launcher, "analyze", str(path)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        creationflags=flags,
+    )
     found = cached_analysis(config, tid)
     if found is None:
         detail = done.stderr.decode(errors="replace").strip().splitlines()

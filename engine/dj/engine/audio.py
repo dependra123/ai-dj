@@ -46,7 +46,7 @@ def _read_with_ffmpeg(path: Path) -> tuple[np.ndarray, int]:
             "pcm_f32le",
             wav,
         ]
-        done = subprocess.run(command, capture_output=True)
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True)
         if done.returncode != 0:
             raise RuntimeError(f"Can't decode {path}: {done.stderr.decode(errors='replace').strip()}")
         audio, rate = sf.read(wav, dtype="float32", always_2d=True)

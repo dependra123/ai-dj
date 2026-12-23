@@ -12,9 +12,11 @@ A job edits only its paths, plus new files in `docs/handoff/` and `docs/contract
 | E Server | `engine/dj/server/`, `engine/tests/server/` |
 | F UI shell | `app/src/ui/`, `app/src/styles/`, `app/index.html` |
 | G Visualizer | `app/src/viz/` |
-| H Wild moves (wave 2) | `engine/dj/engine/transitions/wild/`, `engine/dj/engine/fx/`, `engine/dj/analysis/stems.py` |
+| H Wild moves (wave 2) | `engine/dj/engine/transitions/wild/`, `engine/dj/engine/fx/`, `engine/dj/analysis/stems.py`, `engine/dj/analysis/lyrics.py` |
 | I Viz events (wave 2) | `app/src/viz/events/` |
 | L Effects bank (wave 2) | `engine/dj/ai/fxbank/`, `engine/tests/ai/fxbank/`, `tools/sa3/` |
+| M Mix planner (wave 2, after H and L) | `engine/dj/mixplan/`, `engine/tests/mixplan/` |
+| N Favourites (wave 2, after M) | `engine/dj/brain/ratings.py`, `engine/dj/server/ratings.py`, `app/src/ui/Favourites.tsx`, and their tests |
 | J AI layer (wave 3) | `engine/dj/ai/` except `fxbank/`, `engine/tests/ai/` except `fxbank/`, `tools/acestep/` |
 | K Packaging (wave 3) | `build/`, `app/electron-builder.yml`, `engine/dj.spec` |
 

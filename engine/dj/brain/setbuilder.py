@@ -270,21 +270,21 @@ class SetBuilder:
             how.append("drop on the 1: the keys clash")
             return plan("drop_on_1", out_at, 0, rate), how
         fade = music.free_bars_after(incoming, in_at) < 4
-        bars, why_not = music.blend_bars(outgoing, out_at, duration, fade)
+        bars, why_not = music.blend_bars(outgoing, out_at, duration)
         if not bars and fade and outgoing.vocal_confidence < music.TRUSTED_VOCALS:
-            # A filter fade can't stretch to 16 bars. Try a later phrase with a clear ending.
+            # Try a later phrase with a clear ending.
             latest = music.heard_from(outgoing, state.position_s) + music.MAX_HEARD_S
             for later in music.phrase_times(outgoing):
                 if later <= out_at or later > latest or music.cuts_vocal(outgoing, later):
                     continue
-                bars, _ = music.blend_bars(outgoing, later, duration, fade)
+                bars, _ = music.blend_bars(outgoing, later, duration)
                 if bars:
                     out_at = later
                     how[-1] = f"out at {_clock(later)}, waiting a phrase to end the fade between lines"
                     break
         rough = outgoing.vocal_confidence < music.TRUSTED_VOCALS
-        if not bars and rough and why_not == music.VOCAL_IN_THE_WAY and music.cuts_vocal(outgoing, out_at):
-            # A cut here would land in the same guessed vocal, so blending out of it loses nothing.
+        if not bars and rough and why_not == music.VOCAL_IN_THE_WAY:
+            # The vocal is only a guess, and a bare cut sounds worse than fading one (docs/MIX-FEEDBACK.md).
             # Only swap over a long open intro, or the two vocals could overlap.
             bars, fade = 8, music.free_bars_after(incoming, in_at) < 8
             how.append("the end of the blend may be mid-line")

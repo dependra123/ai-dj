@@ -59,6 +59,15 @@ class FakeEngine(Engine):
             callback(event)
 
 
+class UnbuiltEngine(FakeEngine):
+    """An engine whose controls aren't written yet. Never opens a sound device."""
+
+    def _missing(self, *args):
+        raise NotImplementedError("job B")
+
+    play = pause = skip = go_crazy = queue = _missing
+
+
 class Songs(list):
     requests: list[RequestItem]
 
@@ -80,6 +89,11 @@ def make_track(number: int, title: str | None = None, artist: str = "Artist") ->
 @pytest.fixture
 def engine() -> FakeEngine:
     return FakeEngine()
+
+
+@pytest.fixture
+def unbuilt() -> UnbuiltEngine:
+    return UnbuiltEngine()
 
 
 @pytest.fixture

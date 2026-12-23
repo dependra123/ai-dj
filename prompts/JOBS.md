@@ -14,6 +14,8 @@ The lead (Claude Code main session on **Opus**) creates one git worktree per job
 | H Wild moves | 2 | Astra first, else Claude `dj-engine-dev` | gpt-6.3-astra / Opus | Same timing risk as B |
 | I Viz events | 2 | Astra first, else Claude `dj-builder` | gpt-6.3-astra / Sonnet | Small, builds on G's bus |
 | L Effects bank (Stable Audio 3) | 2 | Astra first for code, else Claude `dj-builder` | gpt-6.3-astra / Sonnet | Offline CPU batch job. The lead runs the generation if the sandbox can't read the models |
+| M Mix planner | 2, after H and L | Astra first, else Claude `dj-engine-dev` | gpt-6.3-astra / Opus | Offline search and checks on top of H's moves |
+| N Favourites | 2, after M | Astra first, else Claude `dj-builder` | gpt-6.3-astra / Sonnet | Ratings: database, routes, buttons |
 | J AI layer (ACE-Step bridges) | 3 | Astra | Astra's strongest | Long trial-and-error run on an untested GPU path, needs your input on installs |
 | K Packaging | 3 | Astra first, else Claude `dj-builder` | gpt-6.3-astra / Sonnet | Mechanical but fiddly |
 
@@ -139,13 +141,39 @@ Done when: with the default palette it looks like the reference, it swaps cleanl
 
 ### Job H: Wild moves
 ```
-You are job H (Wild moves) on branch job/h-wild. Read CLAUDE.md, docs/PLAN.md, docs/CONTRACTS.md, docs/OWNERSHIP.md (wave 2 note) and the "Every job" section of prompts/JOBS.md.
+You are job H (Wild moves) on branch job/h-wild. Read CLAUDE.md, docs/MIX-FEEDBACK.md (the listener's verdicts outrank this spec), docs/PLAN.md, docs/CONTRACTS.md, docs/OWNERSHIP.md (wave 2 note) and the "Every job" section of prompts/JOBS.md.
 You own engine/dj/engine/transitions/wild/, engine/dj/engine/fx/, engine/dj/analysis/stems.py.
 1. Stem pass: `python -m dj stems <folder>` runs Demucs htdemucs on CPU, 2 tracks at a time, resumable, writes 44.1 kHz FLAC to the cache, marks stems_ready. Meant to run overnight.
 2. FX: backspin, vinyl brake, stutter roll (1, 1/2, 1/4 beat), echo with feedback ramp, filter sweep, tag drop. Each is sample-accurate on the grid and emits an fx event.
 3. Transitions in REGISTRY: intro_loop, backspin, vinyl_brake, stutter, same_song_switch, acapella_over_beat (key-shift vocal stem to target), double_drop, tempo_jump (hard cut or bridge slot).
 4. `python -m dj render-moves <a> <b>` renders every move to out/moves/*.wav for listening.
+5. Word timings: `dj.analysis.lyrics` runs faster-whisper on the vocal stem in the same overnight pass, cached by track id. Treat repeated, zero-length or silent words as "unknown". `safe_cut(track_id, beat)` says if a vocal edit is allowed there; every move uses it. You also own engine/dj/analysis/lyrics.py.
+6. Also build the moves I approved in docs/MIX-FEEDBACK.md: line trading, beat-repeat chop, fake drop, vocal handover with an echo throw, tone play, Jersey flip. Add others from its log only once they're marked approved.
+7. Every move must be repeatable from plain settings plus a seed. Job M stores and replays them.
 Done when: in a logged 45-minute session at chaos 3, at least 9 of 10 wild moves land on the beat by your log's grid check, and I sign off on the WAVs.
+```
+
+### Job M: Mix planner (wave 2, after H and L are merged)
+```
+You are job M (Mix planner) on branch job/m-mixplan. Read CLAUDE.md, docs/MIX-FEEDBACK.md (the listener's verdicts outrank this spec), docs/PLAN.md "Pre-planned mixes and favourites", docs/CONTRACTS.md and the "Every job" section of prompts/JOBS.md.
+You own engine/dj/mixplan/ and engine/tests/mixplan/.
+1. MixRecipe: everything needed to replay a transition exactly. Ask the lead for the schema first in docs/contract-requests/m.md.
+2. `python -m dj plan-mixes`: pick likely pairs, try several recipes per pair with H's moves and L's clips, render offline with the live engine's own mixdown code. Resumable, low priority, cached by both track ids and the versions of everything used. Never run it in the process that plays audio.
+3. Checks, each with a test on a deliberately broken mix: cut inside a word, silent vocal, hole or level jump, drums off the grid, key clash, two full vocals at once, clipping.
+4. Score with the checks plus ratings (N's table, empty is fine). Keep the best 3 per pair and log why each was kept or dropped.
+5. `best_recipe(from_id, to_id, chaos, recent)` returns at once from the cache, or None.
+Done when: the 20 test songs are planned overnight, live output matches the offline render, and I like at least 7 of 10 I hear.
+```
+
+### Job N: Favourites (wave 2, after M is merged)
+```
+You are job N (Favourites) on branch job/n-favourites. Read CLAUDE.md, docs/MIX-FEEDBACK.md, docs/PLAN.md "Pre-planned mixes and favourites", docs/CONTRACTS.md, docs/STYLE.md if present, and the "Every job" section of prompts/JOBS.md.
+You own engine/dj/brain/ratings.py, engine/dj/server/ratings.py, app/src/ui/Favourites.tsx and their tests. Ask the lead for contract changes and for the hooks into files other jobs wrote.
+1. Thumbs up, down and undo for the last transition, by button and shortcut, from its start until the next one begins. Desktop only, not on the phone page.
+2. Thumbs up saves the exact recipe; thumbs down blocks it. Both adjust the score of similar moves, a little per rating, so one tap never bans a whole move.
+3. Favourites panel: play, rename, delete, and a flag when a song or beat grid changed underneath one.
+4. The set builder leans towards pairs with a favourite, without breaking its no-repeat rules.
+Done when: a favourite replays the same audio after an app restart, and a thumbs down is never played again.
 ```
 
 ### Job I: Visualizer events
@@ -159,12 +187,12 @@ Done when: a mock fx script fires each event and each effect starts within 1 fra
 
 ### Job L: Effects bank (Stable Audio 3, wave 2)
 ```
-You are job L (Effects bank) on branch job/l-fxbank. Read CLAUDE.md, docs/PLAN.md, docs/CONTRACTS.md (FxBank, FxClip, FxRender) and the "Every job" section of prompts/JOBS.md.
+You are job L (Effects bank) on branch job/l-fxbank. Read CLAUDE.md, docs/MIX-FEEDBACK.md (the listener's verdicts outrank this spec), docs/PLAN.md, docs/CONTRACTS.md (FxBank, FxClip, FxRender) and the "Every job" section of prompts/JOBS.md.
 You own engine/dj/ai/fxbank/, engine/tests/ai/fxbank/, tools/sa3/.
 1. tools/sa3/: the separate uv project (own venv, CPU torch) that runs Stable Audio 3 Small-SFX and Small-Music as a CLI: prompt, seconds, seed, out path. Never add it to the engine's pyproject.
    prompts/AI-SETUP.md already set this up and smoke-tested it: read docs/ai-setup.md, reuse the tools/sa3 CLI and the weights in %LOCALAPPDATA%\ai-dj\models\sa3\. Don't reinstall. If the weights are missing, tell me; accepting the license and logging in to Hugging Face are mine to do.
 2. FxBank.build(plan): runs the CLI as a subprocess, 2 at a time, resumable, overnight-friendly. Default plan:
-   - Small-SFX: riser (8/12/16 s), downlifter, impact, sweep, reverse_cymbal, tape_stop, vinyl, horn; 12 seeds each, prompts focused on unpitched hip hop DJ FX.
+   - Small-SFX: riser (8/12/16 s), downlifter, impact, sweep, reverse_cymbal, tape_stop, vinyl, rewind, glitch; no air horns; 12 seeds each, prompts focused on unpitched hip hop DJ FX.
    - Small-Music: drum_bridge, 2/4/8-bar hip hop drum fills and breaks at 90, 100, 140 BPM in the prompt; 8 seeds each. Treat the prompt BPM as a hint only.
 3. Analyse every clip: real BPM and downbeats (dj.analysis) for musical clips, the hit point (largest transient, or the end of a riser), pitched or not (spectral flatness + chroma peak), LUFS. Normalize to -14 LUFS. Reject clips with clipping, silence or no clear hit. Write FxClip json + index.json.
 4. FxBank.pick(kind, bars, bpm, camelot, seed): choose a clip, stretch it with pedalboard so its length fits the bars at the target BPM, pitch-shift pitched clips to the target key (max ±3 semitones, else pick another), return FxRender with hit_at_s for the engine to align on the downbeat.

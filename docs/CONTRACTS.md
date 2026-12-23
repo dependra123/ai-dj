@@ -71,6 +71,7 @@ dj.engine.Engine(config)
     .start() .stop() .play() .pause() .skip() .lock(bool)
     .queue(track_id, at: "next"|"end") .set_chaos(0..3) .go_crazy()
     .plan(PlannedTransition) .nudge_grid(track_id, offset_s, downbeat_index)
+    # lock(True): stay on this song until its last safe phrase start. skip() still works
     # queue() and nudge_grid() raise LookupError for an unknown track
     .subscribe(cb)                                         # receives EngineEvent (section 4), never called from the audio thread
 dj.ai.fxbank.FxBank(cache_dir)

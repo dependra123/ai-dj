@@ -155,7 +155,7 @@ def free_bars_after(analysis: Analysis, at_s: float) -> float:
 VOCAL_IN_THE_WAY = "an outgoing vocal line is in the way of the blend"
 
 
-def blend_bars(analysis: Analysis, at_s: float, duration_s: float, fade: bool) -> tuple[int, str]:
+def blend_bars(analysis: Analysis, at_s: float, duration_s: float) -> tuple[int, str]:
     """(bars, ""), or (0, why no blend fits). Keeps both the grid endpoint and the nominal overlap
     inside the outgoing song."""
     grid = analysis.downbeats
@@ -163,10 +163,9 @@ def blend_bars(analysis: Analysis, at_s: float, duration_s: float, fade: bool) -
     if start >= len(grid) or grid[start] != at_s:
         return 0, "the out point is off the beat grid"
     rough = analysis.vocal_confidence < TRUSTED_VOCALS
-    lengths = (8,) if fade else ((8, 16) if rough else (16, 8))
     limit = min(grid[-1], duration_s or grid[-1])
     in_the_way = False
-    for bars in lengths:
+    for bars in (8,):  # longer felt dragged out (docs/MIX-FEEDBACK.md)
         end = at_s + bars * bar_s(analysis)
         if start + bars >= len(grid) or end > limit + 1e-6:
             continue

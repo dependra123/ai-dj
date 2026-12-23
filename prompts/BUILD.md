@@ -53,6 +53,7 @@ You are the lead for this repo. Run this session on Opus (`/model opus`). You pl
 
 ## Step 4: later waves
 - Wave 2 (after gate 3 passes): H (`dj-engine-dev`), I (`dj-builder`) and L effects bank (`dj-builder`) in new worktrees from current `main`. You wire wild moves and bank risers/impacts into the chaos dial and the scheduler. L's Stable Audio 3 runs from its own venv in `tools/sa3/`; don't add it to pyproject.
+- Still wave 2, once H and L are merged: M mix planner, then N favourites. You wire `best_recipe` and favourites into the scheduler ahead of live wild moves.
 - Wave 3 (after gate 5): J on Astra (print its block for me), K with `dj-builder`. J must keep L's bank as the fallback when a bridge misses its deadline.
 - Between waves, use `dj-runner` for cleanups and `dj-builder` for small fixes. Never edit a path a running job owns.
 - Keep Opus for the lead, B, G, H and reviews. Don't put Haiku on feature code.

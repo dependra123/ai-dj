@@ -54,7 +54,7 @@ def test_prefers_close_tempo_and_key_and_blends(crate):
     crate.add("Clash", "D", bpm=90, camelot="2B")
     plan = build(crate).next(state(now))
     assert (plan.from_id, plan.to_id, plan.tier) == (now, good, "clean")
-    assert plan.transition == "bass_swap" and plan.bars in (8, 16)
+    assert plan.transition == "bass_swap" and plan.bars == 8
     assert plan.stretch_ratio == pytest.approx(90 / 92)
     assert "90->92 BPM" in plan.reason and "key 8A->9A" in plan.reason
 
@@ -242,7 +242,7 @@ def test_pickup_does_not_cut_previous_beat(crate, confidence):
     assert plan.transition == "drop_on_1"
 
 
-@pytest.mark.parametrize("vocals, bars", [([], 8), ([(47, 49)], 8), ([(39, 41)], 16), ([(39, 49)], 0)])
+@pytest.mark.parametrize("vocals, bars", [([], 8), ([(47, 49)], 8), ([(39, 41)], 8), ([(39, 49)], 8)])
 def test_rough_vocals_guide_blend_end(crate, vocals, bars):
     now = crate.add("Now", "A", vocals=[(a * BAR, b * BAR) for a, b in vocals], confidence=0.49)
     crate.add("Next", "B", bpm=90)
@@ -256,7 +256,7 @@ def test_rough_vocals_guide_filter_fade(crate):
     now = crate.add("Now", "A", vocals=[(39 * BAR, 60 * BAR)], confidence=0.3)
     crate.add("Next", "B", vocals=[(0, 20)])
     plan = build(crate).next(state(now))
-    assert plan.transition == "drop_on_1" and "guess" in plan.reason
+    assert plan.transition == "filter_fade" and "guess" in plan.reason and "may be mid-line" in plan.reason
 
 
 def test_trusted_vocals_leave_on_a_clear_phrase_in_the_window(crate):
@@ -421,7 +421,7 @@ def test_fade_does_not_wait_past_the_window(crate):
     ([], 130, "bars left"),
 ])
 def test_says_why_there_is_no_blend(crate, vocals, position, says):
-    now = crate.add("Now", "A", vocals=vocals)
+    now = crate.add("Now", "A", vocals=vocals, confidence=0.9)
     crate.add("Next", "B", bpm=90)
     plan = build(crate).next(state(now, position_s=position))
     assert (plan.transition, plan.bars) == ("drop_on_1", 0)

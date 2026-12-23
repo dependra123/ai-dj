@@ -31,10 +31,14 @@ Every gate: `pwsh scripts/check.ps1` green first. Write the result to `docs/qa/g
 - 1-hour set from my playlist with reasons. I mark picks I'd skip: must be fewer than 3.
 - Matcher: missing.csv lists every playlist track not in my folder; 20 spot checks correct.
 
-## Gate 5: wild (jobs H + I)
+## Gate 5: wild (jobs H, I, L, M, N)
 - 45-minute session at chaos 3: log shows gates and dice for every transition; at least 9 of 10 wild moves on the beat by grid check; no trick twice in a row.
 - out/moves/*.wav signed off by me. Each wild visual fires within 1 frame of its audio.
 - Effects bank (job L): `out/fxbank.html` lets me audition every clip; risers and impacts land their hit on the downbeat within 10 ms at 3 different BPMs; bank build time and clip count logged.
+- No vocal cut lands inside a word in the logged session.
+- Pre-planned mixes: live output matches the offline render, and I like at least 7 of 10.
+- A favourite replays the same audio after a restart. A thumbs down never plays again.
+- With no pre-planned mix ready, the music carries on with a live or clean transition.
 
 ## Gate 6: requests
 - A friend requests from a phone; it plays within 3 songs. LAN listener has no control routes (scan its route list).

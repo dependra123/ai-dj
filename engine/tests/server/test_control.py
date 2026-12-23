@@ -19,7 +19,6 @@ from dj.contracts import (
     PlaylistImport,
     QueueItem,
 )
-from dj.engine import Engine
 from dj.server import create_app, serve
 from dj.server.book import RequestDesk
 from dj.server.lan import LanListener
@@ -92,16 +91,16 @@ def test_controls_reach_the_engine(engine):
     assert client.post("/lock", headers=GOOD, json={}).status_code == 422
 
 
-def test_stubs_answer_501(monkeypatch):
-    client = client_for(Engine(load_config()))
+def test_stubs_answer_501(unbuilt):
+    client = client_for(unbuilt)
     for path in ("/play", "/pause", "/skip", "/go-crazy"):
         response = client.post(path, headers=GOOD)
         assert response.status_code == 501, path
         assert "job B" in response.json()["detail"]
 
 
-def test_real_empty_library():
-    client = client_for(Engine(load_config()))
+def test_real_empty_library(engine):
+    client = client_for(engine)
     assert client.get("/tracks", headers=GOOD).json() == []
     assert client.get(f"/tracks/{ID}", headers=GOOD).status_code == 404
 

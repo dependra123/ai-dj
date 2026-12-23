@@ -25,13 +25,15 @@ A mix engine that plays my own rap files like an open-format club DJ: quick-mixe
 | Stem tricks | Wild | Acapella over next beat, drums-only breaks |
 | Turntable FX | Wild | Spinback, vinyl brake, stutter loop, scratch-style cuts |
 | AI risers/drops | Wild | Stable Audio 3 effects bank (made offline) stretched to the grid; acestep.cpp bridges at exact BPM and key when the GPU allows |
-| DJ tags | Wild | My recorded tags and air horns on hype moments |
+| DJ tags | Wild | My recorded tags on hype moments. No air horns |
+| Pre-planned mixes | Wild | Works out and test-renders the best transitions for likely song pairs ahead of time, keeps only those that pass the checks |
+| Saved favourites | Wild | Thumbs up or down on a transition. A favourite replays exactly as it was, and ratings steer later picks |
 | Wordplay links | Wild | Lyrics so one song's last line sets up the next |
 
 ## Transition library
 | Transition | How the app does it | Tier |
 |---|---|---|
-| Bass swap blend | 8 to 16 bar overlap, low EQ swap on a downbeat, outgoing fades before its next vocal | Clean |
+| Bass swap blend | 8 bar overlap (16 dragged, see MIX-FEEDBACK), low EQ swap on a downbeat, outgoing fades before its next vocal | Clean |
 | Drop on the 1 | Hard cut at a phrase boundary | Clean |
 | Drop on the 4 | Cut one beat early when incoming vocal pickup is on beat 4 | Clean |
 | Echo out | 1/2 beat echo tail with feedback ramp, new song lands on next 1 | Clean |
@@ -56,8 +58,18 @@ A mix engine that plays my own rap files like an open-format club DJ: quick-mixe
 5. Go crazy forces the next transition wild. A request marked hype raises the odds for its own entrance.
 Every decision is logged with its reason.
 
+## Pre-planned mixes and favourites
+1. A **mix recipe** is everything needed to replay a transition: both song ids, in and out beats, the moves in order with their settings, clips, seed, versions.
+2. In the background or overnight, take each song's most likely next songs (tempo, key, energy, playlist order), try several recipes per pair and render them offline.
+3. Throw out any that fail docs/MIX-FEEDBACK.md: a cut inside a word, a silent vocal, a hole or level jump at the change, drums off the grid, clashing keys, two full vocals at once.
+4. Score the rest by the checks and by my ratings of similar moves. Keep the best few per pair, so the same pair doesn't always sound the same.
+5. Live order: my favourite for this pair, then the best pre-planned recipe, then a live wild move, then a clean transition. Something is always ready, so planning never delays the music. The chaos dial still decides how often wild recipes play.
+6. Thumbs up saves the exact recipe and favours its move and style. Thumbs down stops that recipe and lowers similar ones. I can hear, rename and delete favourites.
+7. If a song file, its beat fix or its stems change, its recipes are rebuilt. A favourite that no longer fits is flagged to me, never silently changed or deleted.
+Checks catch broken mixes, not boring ones. My ratings are the only measure of taste.
+
 ## Tools
-beat_this (beats/downbeats, CPU), librosa (key), Demucs htdemucs (stems, CPU overnight, ~1.5x track length), pedalboard (Rubber Band stretch, FX), sounddevice/WASAPI (output), pyloudnorm, faster-whisper (CPU, wordplay only), Stable Audio 3 Small-SFX and Small-Music (effects and short bridges, CPU, made offline; Stability Community License + Gemma terms, free for personal use), acestep.cpp Vulkan build of ACE-Step 1.5 (bridges with BPM/key control, untested on RX 6800 XT), ytmusicapi get_playlist (metadata only), FastAPI, SQLite, mutagen + Pillow + numpy (cover art and palette). Essentia has no Windows Python package: don't use it.
+beat_this (beats/downbeats, CPU), librosa (key), Demucs htdemucs (stems, CPU overnight, ~1.5x track length), pedalboard (Rubber Band stretch, FX), sounddevice/WASAPI (output), pyloudnorm, faster-whisper (CPU, word timings for safe vocal cuts, and wordplay), Stable Audio 3 Small-SFX and Small-Music (effects and short bridges, CPU, made offline; Stability Community License + Gemma terms, free for personal use), acestep.cpp Vulkan build of ACE-Step 1.5 (bridges with BPM/key control, untested on RX 6800 XT), ytmusicapi get_playlist (metadata only), FastAPI, SQLite, mutagen + Pillow + numpy (cover art and palette). Essentia has no Windows Python package: don't use it.
 
 ## Phases (don't start the next until "done when" is true)
 0. **Scaffold** (lead). Done when: `npm run dev:mock` opens the dark window with a moving orb, and `scripts/check.ps1` is green.
@@ -65,7 +77,7 @@ beat_this (beats/downbeats, CPU), librosa (key), Demucs htdemucs (stems, CPU ove
 2. **Two-song blend.** Done when: `python -m dj blend` renders a WAV that sounds like a real DJ bass swap between two songs at different BPMs.
 3. **Live engine + desktop app.** Two decks in real time, look-ahead scheduler, 5 clean transitions, telemetry to the visualizer. Done when: 30 minutes unattended, no clicks or dropouts, orb on beat.
 4. **Set brain.** Library DB, playlist import and matcher, scoring, warm-up to peak arc. Done when: it builds a 1-hour set from my playlist and I'd skip fewer than 3 picks.
-5. **Spicy and wild.** Overnight stem pass, Stable Audio 3 effects bank, spicy + wild moves, chaos dial, visual events. Done when: wild moves land on the beat 9 times out of 10 in a logged session.
+5. **Spicy and wild.** Overnight stem pass, Stable Audio 3 effects bank, spicy + wild moves, word timings, chaos dial, visual events, then pre-planned mixes and saved favourites. Done when: wild moves land on the beat 9 times out of 10 in a logged session, no vocal is cut inside a word, a favourite replays the same every time, and I like at least 7 of 10 pre-planned mixes I hear.
 6. **Requests.** Phone page with QR code, upvotes. Done when: a friend's request plays within 3 songs.
 7. **AI layer.** acestep.cpp bridges at exact BPM and key, cached, with the bank as fallback; whisper lyrics for wordplay. Done when: an AI bridge plays at the right BPM and key with no gap.
 8. **Polish + package.** Tags, set recording to file, installer. Done when: the installed app runs from the Start menu with no dev tools open.

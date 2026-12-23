@@ -5,8 +5,6 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 import dj.brain
-from dj.config import load_config
-from dj.engine import Engine
 from dj.server import create_app
 from dj.server.book import RequestDesk
 from dj.server.lan import LanListener, RateLimiter, create_lan_app
@@ -175,8 +173,8 @@ def test_no_lock_is_held_while_calling_the_engine_or_library(engine, songs, monk
     assert checked
 
 
-def test_stubs_answer_501_without_detail(songs):
-    client = TestClient(lan(Engine(load_config())))
+def test_stubs_answer_501_without_detail(songs, unbuilt):
+    client = TestClient(lan(unbuilt))
     response = client.post("/api/request", json={"track_id": ID, "name": "Ann"})
     assert response.status_code == 501 and "job" not in response.text
     assert [r.status for r in songs.requests] == ["rejected"]

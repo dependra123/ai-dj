@@ -56,6 +56,7 @@ def mixdown(
     audio_a: np.ndarray,
     audio_b: np.ndarray,
     stems: StemLoader | None = None,
+    outgoing: list[np.ndarray] | None = None,
 ) -> Rendered:
     tempo = TempoMap(list(plan.tempo))
     origin = round(tempo.seconds(plan.start) * SR)
@@ -72,6 +73,8 @@ def mixdown(
     a_from = round(ctx.out.cue_s * SR) + origin
     b_to = round(ctx.in_.cue_s * SR) + frames - frame(plan.land)
 
+    if outgoing is not None:
+        outgoing.append(np.zeros_like(mix))
     for clip in plan.clips:
         side, audio = (ctx.out, audio_a) if clip.deck == "a" else (ctx.in_, audio_b)
         if clip.source != "mix":
@@ -100,6 +103,8 @@ def mixdown(
             piece[begin:stop] *= np.linspace(1, 0, stop - begin, dtype=np.float32)[:, None]
             piece[stop:] = 0
         mix[first:last] += piece
+        if outgoing is not None and clip.deck == "a":
+            outgoing[0][first:last] += piece
         _trace(traces[clip.deck], clip, side, tempo, origin, hops, first, last)
 
     for overlay in plan.overlays:
@@ -209,12 +214,6 @@ def _process(piece: np.ndarray, clip: Clip, tempo: TempoMap, start_s: float) -> 
         return np.interp(times, at, values)
 
     samples = start_s + np.arange(frames) / SR
-    wet = None
-    if clip.echo:
-        send = piece * lane(clip.echo.send, samples).astype(np.float32)[:, None]
-        delay = round(clip.echo.beats * 60 / tempo.bpm_after(clip.at) * SR)
-        wet = dsp.echo(send, delay, lane(clip.echo.feedback, control), clip.echo.damp)
-        wet *= lane(clip.echo.wet, samples).astype(np.float32)[:, None]
     for band, points in enumerate((clip.low_db, clip.mid_db, clip.high_db)):
         if points:
             dsp.eq_band(piece, lane(points, control), band)
@@ -222,6 +221,14 @@ def _process(piece: np.ndarray, clip: Clip, tempo: TempoMap, start_s: float) -> 
         dsp.sweep(
             piece, lane(move.hz, control, log=True), lane(move.wet, control), move.kind == "hpf", move.q
         )
+    wet = None
+    if clip.echo:
+        send = piece * lane(clip.echo.send, samples).astype(np.float32)[:, None]
+        delay = round(clip.echo.beats * 60 / tempo.bpm_after(clip.at) * SR)
+        wet = dsp.echo(send, delay, lane(clip.echo.feedback, control), clip.echo.damp)
+        wet *= lane(clip.echo.wet, samples).astype(np.float32)[:, None]
+        # Leave the sub to the dry song.
+        dsp.sweep(wet, np.full(len(control), 220.0), np.ones(len(control)), True, 0.707)
     piece *= lane(clip.gain, samples).astype(np.float32)[:, None]
     if wet is not None:
         piece += wet

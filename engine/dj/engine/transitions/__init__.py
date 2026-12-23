@@ -170,6 +170,8 @@ class TransitionContext:
     in_: Side
     bars: int  # requested length; at least the transition's min_bars
     seed: int = 0
+    exit_beat: float = 0.0  # echo_out may wait for a breath after the phrase starts
+    carry: int = 0  # bars of old drums over the drop needed at least, found once it was rendered
 
     @property
     def in_bpm(self) -> float:

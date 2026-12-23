@@ -1,6 +1,7 @@
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 from click_songs import click_song
 
@@ -49,3 +50,24 @@ def test_an_outdated_analysis_is_redone_in_its_own_process(cache, monkeypatch):
     monkeypatch.setattr(tracks.subprocess, "run", run)
     assert tracks.get_analysis(config, TID, Path("song.opus")).version == job_a.ANALYSIS_VERSION
     assert len(commands) == 1 and commands[0][-2:] == ["analyze", "song.opus"]
+
+
+def test_stem_cache_keeps_the_pair_within_budget(cache, monkeypatch):
+    calls = []
+
+    def decode(path):
+        calls.append(path)
+        return np.ones((10, 2), dtype=np.float32)
+
+    monkeypatch.setattr("dj.engine.audio.read_audio", decode)
+    store = tracks.StemStore(cache[0], limit=160)
+    for _ in range(27):
+        assert not store("a", "drums").flags.writeable
+        store("b", "bass")
+    assert len(calls) == 2
+    store("c", "drums")
+    assert store.held_bytes == 160
+    store.keep("a", "c")
+    assert store.held_bytes == 80
+    store("a", "drums")
+    assert len(calls) == 4

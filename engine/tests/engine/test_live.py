@@ -3,9 +3,10 @@
 import threading
 import time
 
+import click_songs
 import numpy as np
 import pytest
-from click_songs import click_song, click_times
+from click_songs import click_times
 
 import dj.engine.live as live
 from dj.config import Config
@@ -14,9 +15,17 @@ from dj.engine.dsp import SR
 from dj.engine.output import BLOCK, PLAY, Output, pa_callback
 from dj.engine.tracks import shifted
 from dj.engine.transitions import REGISTRY
-from dj.engine.transitions.clean import DropOnOne
+from dj.engine.transitions.clean import DropOnOne, EchoOut
 
 IDS = {bpm: f"{i:016x}" for i, bpm in enumerate((100, 98, 120, 90), start=1)}
+
+
+def click_song(*args, **how):
+    """With a steady wash under the clicks: bare clicks are nothing but holes."""
+    song = click_songs.click_song(*args, **how)
+    wash = 0.05 * np.sin(2 * np.pi * 7000 * np.arange(len(song.audio)) / SR)
+    song.audio[:] += wash.astype(np.float32)[:, None]
+    return song
 
 
 class FastDevice(Output):
@@ -170,7 +179,7 @@ def test_a_stale_plan_is_ignored_and_the_engine_picks_for_itself(rig):
     assert any("Ignored a plan" in e.reason for e in named(events, "decision"))
 
 
-def test_skip_leaves_on_the_next_phrase(rig):
+def test_skip_leaves_on_the_next_bar_that_works(rig):
     engine, device, events = rig
     engine.queue(IDS[100], "end")
     engine.queue(IDS[120], "end")
@@ -181,7 +190,7 @@ def test_skip_leaves_on_the_next_phrase(rig):
     engine.skip()
     wait_for(lambda: len(named(events, "next_up")) == 2)
     plan = named(events, "next_up")[-1].transition
-    assert plan.out_at_s == pytest.approx(0.5 + 19.2)
+    assert 9 < plan.out_at_s < FIRST_PHRASE  # 5 s in, 2 s buffered, 4 s to prepare
     device.pull(20)
     wait_for(lambda: len(named(events, "now_playing")) == 2)
 
@@ -405,7 +414,7 @@ def test_a_skip_pressed_during_a_render_is_kept(rig, monkeypatch):
     assert inside.wait(10)
     engine.skip()
     go.set()
-    wait_for(lambda: named(events, "next_up") and lined_up(events).out_at_s == pytest.approx(FIRST_PHRASE))
+    wait_for(lambda: named(events, "next_up") and lined_up(events).out_at_s < FIRST_PHRASE)
 
 
 @pytest.mark.parametrize(
@@ -427,7 +436,8 @@ def test_a_lined_up_skip_is_not_undone(rig, monkeypatch, change):
     on_air(engine, events, 100)
     wait_for(lambda: named(events, "next_up"))
     engine.skip()
-    wait_for(lambda: lined_up(events).out_at_s == pytest.approx(FIRST_PHRASE))
+    wait_for(lambda: lined_up(events).out_at_s < FIRST_PHRASE)
+    soon = lined_up(events).out_at_s
     if change == "queue":
         engine.queue(IDS[120], "end")
     elif change == "plan":
@@ -437,7 +447,7 @@ def test_a_lined_up_skip_is_not_undone(rig, monkeypatch, change):
     else:
         engine.lock(True)
     settle(engine)
-    assert lined_up(events).out_at_s == pytest.approx(FIRST_PHRASE, abs=0.02)
+    assert lined_up(events).out_at_s <= soon + 0.02
     device.pull(FIRST_PHRASE + 5)
     wait_for(lambda: len(named(events, "now_playing")) == 2)
     assert not engine._skip
@@ -450,14 +460,14 @@ def test_a_late_change_does_not_postpone_a_skip(rig):
     wait_for(lambda: named(events, "next_up"))
     wait_for(lambda: engine.ring.head[PLAY])
     engine.skip()
-    wait_for(lambda: lined_up(events).out_at_s == pytest.approx(FIRST_PHRASE))
+    wait_for(lambda: lined_up(events).out_at_s < FIRST_PHRASE)
     settle(engine)
-    first = lined_up(events).to_id
+    first, soon = lined_up(events).to_id, lined_up(events).out_at_s
     other = next(bpm for bpm in (120, 90, 98) if IDS[bpm] != first)
-    device.pull(FIRST_PHRASE - 5)  # over 3 s to go, but less than a cut needs
+    device.pull(soon - 5)  # over 3 s to go, but less than a cut needs
     engine.queue(IDS[other], "next")
     settle(engine)
-    assert (lined_up(events).to_id, lined_up(events).out_at_s) == (first, pytest.approx(FIRST_PHRASE))
+    assert (lined_up(events).to_id, lined_up(events).out_at_s) == (first, pytest.approx(soon))
     assert [i.track.id for i in engine.state().queue] == [IDS[other]]
 
 
@@ -486,6 +496,364 @@ def test_go_crazy_does_not_wipe_a_pending_change(rig):
     assert engine._dirty and engine._redo and not engine._force_wild
 
 
+def single_step(engine):
+    """Plan on the test thread, with no output clock running."""
+    engine.queue(IDS[100], "end")
+    engine.queue(IDS[120], "end")
+    engine.play()
+    engine._step(engine._stop)
+    engine.go_crazy()
+    engine._step(engine._stop)
+    engine._flush(0)
+
+
+def test_no_dial_rejects_disabled_and_zero_fit(rig, monkeypatch):
+    engine, _, events = rig
+
+    class Wild(DropOnOne):
+        tier = "wild"
+
+        def fit(self, ctx):
+            return 1 if not self.enabled else 0
+
+    for enabled in (False, True):
+        move = Wild()
+        move.enabled = enabled
+        monkeypatch.setitem(REGISTRY, f"trial{enabled}", move)
+    single_step(engine)
+    assert lined_up(events).tier == "clean"
+    assert engine._force_wild  # still waiting for a genuine fit
+
+
+def test_rendered_entry_is_announced_and_used_for_the_next_exit(rig, monkeypatch):
+    from dataclasses import replace
+
+    engine, _, events = rig
+
+    class Later(DropOnOne):
+        tier = "wild"
+
+        def render(self, ctx):
+            plan = super().render(ctx)
+            return replace(plan, clips=(*plan.clips[:-1], replace(plan.clips[-1], src=128)))
+
+    monkeypatch.setitem(REGISTRY, "later", Later())
+    single_step(engine)
+    planned = lined_up(events)
+    assert planned.transition == "later"
+    assert planned.in_at_s == pytest.approx(0.5 + 128 * 0.5)
+    blend = engine._next.blend
+    engine._flush(blend.at + blend.made.peak)
+    assert engine._entered_s == planned.in_at_s
+    assert engine._on_air.source == blend.made.b_to
+    engine.mixer.cursor = engine._on_air.at + SR
+    engine.queue(IDS[90], "end")
+    engine._step(engine._stop)
+    assert engine._next.planned.from_id == IDS[120]
+    assert engine._next.planned.out_at_s >= planned.in_at_s + 45
+    assert engine._next.blend.at > engine._on_air.at
+
+
+def test_pending_takeover_cannot_restart_or_rewind(rig):
+    engine, _, _ = rig
+    engine.queue(IDS[100], "end")
+    engine.queue(IDS[120], "end")
+    engine.play()
+    engine._step(engine._stop)
+    engine.plan(brain(100, 120).model_copy(update={"in_at_s": 149.99}))
+    engine._step(engine._stop)
+    ready = engine._next
+    assert ready.planned.in_at_s <= 90
+    engine.mixer.cursor = ready.after.runs_out + SR
+    engine._step(engine._stop)
+    assert engine._next is ready
+    engine._flush(engine.mixer.cursor)
+    assert engine._on_air is engine.mixer.last_solo is ready.after
+
+
+@pytest.mark.parametrize("fail_first", [False, True])
+def test_clean_installed_before_slow_scoring(rig, monkeypatch, wild_move, fail_first):
+    engine, _, _ = rig
+    engine.tracks.songs[IDS[100]] = click_song(100, 51, tid=IDS[100])
+    mix, seen = engine._mixdown, []
+
+    def render(choice, old, new, *rest):
+        seen.append(choice.name)
+        if fail_first and len(seen) == 1:
+            return None
+        return mix(choice, old, new, *rest)
+
+    def score(ctx):
+        assert engine._next and engine._next.blend.tier == "clean"
+        assert engine.mixer.last_solo is engine._next.after
+        seen.append("score")
+        engine.mixer.cursor = 48 * SR
+        return 1
+
+    monkeypatch.setattr(engine, "_mixdown", render)
+    monkeypatch.setattr(REGISTRY["test_wild"], "fit", score, raising=False)
+    single_step(engine)
+    assert seen.index("score") == 1 + fail_first
+    assert engine._no_exit is None and engine._next.blend.tier == "clean"
+
+
+def test_queue_replacement_survives_fit_veto(rig, monkeypatch, wild_move):
+    engine, _, _ = rig
+    single_step(engine)
+    engine.queue(IDS[90], "next")
+    engine.go_crazy()
+    scores = iter((1, 0))
+    monkeypatch.setattr(REGISTRY["test_wild"], "fit", lambda ctx: next(scores), raising=False)
+    engine._step(engine._stop)
+    assert engine._next.planned.to_id == IDS[90]
+    assert engine._next.blend.tier == "clean"
+    assert engine.mixer.last_solo.song.id == IDS[90]
+
+
+def test_skip_between_renders_cancels_trick(rig, monkeypatch, wild_move):
+    engine, _, _ = rig
+    mix, seen = engine._mixdown, []
+
+    def render(choice, old, new, *rest):
+        seen.append(choice.name)
+        made = mix(choice, old, new, *rest)
+        if len(seen) == 1:
+            engine.mixer.cursor = 7 * SR
+            engine.skip()
+        return made
+
+    monkeypatch.setattr(engine, "_mixdown", render)
+    single_step(engine)
+    assert len(seen) == 1 and engine._dirty
+    engine._step(engine._stop)
+    assert engine._next.planned.out_at_s < FIRST_PHRASE
+
+
+def test_stop_releases_stems(rig, monkeypatch):
+    import weakref
+
+    engine, _, _ = rig
+    monkeypatch.setattr("dj.engine.audio.read_audio", lambda _: np.ones((400, 2), np.float32))
+    ref = weakref.ref(engine._stems(IDS[100], "vocals"))
+    assert ref() is not None
+    engine.stop()
+    assert engine._stems.held_bytes == 0 and ref() is None
+
+
+def test_bad_clean_audio_tries_another_move(rig, monkeypatch):
+    engine, _, _ = rig
+    original = live.mixdown
+    for song in engine.tracks.songs.values():
+        song.audio[:] += np.float32(0.1)
+
+    def hole(*args):
+        made = original(*args)
+        if args[0].land == 4:
+            made.audio[made.land - SR:made.land] = 0
+        return made
+
+    monkeypatch.setattr(live, "mixdown", hole)
+    single_step(engine)
+    assert engine._next.blend.name != "echo_out"
+
+
+@pytest.mark.parametrize("worst", [1.0, 20.0])
+def test_a_song_never_ends_unmixed(rig, monkeypatch, worst):
+    """Every rendered mix breaks a rule. The last resort tries other spots, then takes the least bad one."""
+    engine, _, events = rig
+    seen = []
+
+    def veto(made, ctx, old, new, outgoing, name):
+        seen.append((name, ctx.out.cue_s, ctx.in_.cue_s))
+        return live.rules.Fault("a hole", 0.5 if len(last_lines()) == 5 else worst)
+
+    def last_lines():
+        return [spot for spot in seen if spot[0] == "last_line"]
+
+    monkeypatch.setattr(live.rules, "veto", veto)
+    single_step(engine)
+    last = last_lines()
+    assert engine._no_exit is None and engine._next.blend.name == "last_line"
+    assert len(set(last)) == live.LAST_TRIES and last[-1] == last[4]  # tried apart, then the best again
+    assert engine.mixer.last_solo is engine._next.after
+    assert [e.reason for e in named(events, "decision") if e.kind == "last_resort"]
+
+
+def test_a_trick_that_breaks_a_rule_gives_way_to_another(rig, monkeypatch, wild_move):
+    engine, _, events = rig
+
+    class Second(type(REGISTRY["test_wild"])):
+        name = "test_second"
+
+        def fit(self, ctx):
+            return 0.2
+
+    monkeypatch.setitem(REGISTRY, "test_second", Second())
+    monkeypatch.setattr(REGISTRY["test_wild"], "fit", lambda ctx: 0.9, raising=False)
+    monkeypatch.setattr(
+        live.rules, "veto", lambda *args: live.rules.Fault("a hole", 1) if args[-1] == "test_wild" else None
+    )
+    engine.go_crazy()
+    single_step(engine)
+    assert any("test_wild: a hole" in e.reason for e in named(events, "decision") if e.kind == "reject")
+    assert engine._next.blend.name == "test_second"
+
+
+def test_a_change_never_lands_on_the_old_songs_own_stop(rig, monkeypatch):
+    """DIE TRYING stops for 2 s by itself, and the mix faded right through it into the drop."""
+    engine, _, events = rig
+    mix, tried = engine._mixdown, []
+
+    def render(choice, old, new, *rest):
+        cue_s = choice.ctx.out.cue_s
+        if not tried:  # the song rests just before the first spot the planner likes
+            old.audio[round((cue_s - 2) * SR) : round(cue_s * SR)] = 0
+        tried.append(round(cue_s, 2))
+        return mix(choice, old, new, *rest)
+
+    monkeypatch.setattr(engine, "_mixdown", render)
+    engine._broken = {(name, IDS[100], IDS[120]) for name in REGISTRY if name != "drop_on_1"}
+    engine.queue(IDS[100], "end")
+    engine.queue(IDS[120], "end")
+    engine.play()
+    engine._step(engine._stop)
+    engine._step(engine._stop)
+    engine._flush(0)
+    rejected = [e.reason for e in named(events, "decision") if e.kind == "reject"]
+    assert "full hole" in rejected[0]
+    assert engine._next.planned.transition == "drop_on_1" and tried[-1] != tried[0]
+
+
+def test_a_mix_is_made_again_with_old_drums_when_the_new_song_rests(rig, monkeypatch):
+    engine, _, _ = rig
+    seen = []
+
+    def veto(made, ctx, old, new, outgoing, name):
+        seen.append(ctx.carry)
+        return None if ctx.carry == 2 else live.rules.Fault("a hole", 1, carry=2)
+
+    monkeypatch.setattr(live.rules, "veto", veto)
+    engine.queue(IDS[100], "end")
+    engine.queue(IDS[120], "end")
+    engine.play()
+    engine._step(engine._stop)
+    engine._step(engine._stop)
+    assert seen == [0, 2] and engine._next is not None
+
+
+@pytest.mark.parametrize("asked", ["during", "before"])
+def test_a_trick_survives_a_pause(rig, monkeypatch, wild_move, asked):
+    """Paused while the trick was being prepared, or Go crazy pressed during a pause."""
+    engine, _, _ = rig
+    mix = engine._mixdown
+
+    def render(choice, old, new, *rest):
+        if asked == "during":
+            engine.pause()
+        return mix(choice, old, new, *rest)
+
+    if asked == "during":
+        engine.go_crazy()
+    monkeypatch.setattr(engine, "_mixdown", render)
+    single_step(engine)
+    if asked == "before":
+        engine.pause()
+        engine.go_crazy()
+        engine._step(engine._stop)
+    assert engine._next.blend.tier == "clean"
+    monkeypatch.setattr(engine, "_mixdown", mix)
+    engine.play()
+    engine._step(engine._stop)
+    assert engine._next.blend.tier != "clean"
+
+
+def test_the_same_trick_is_not_played_three_times_in_ten(rig, monkeypatch, wild_move):
+    engine, _, _ = rig
+    a, b = (engine.tracks.songs[IDS[bpm]] for bpm in (100, 120))
+    ctx = live.planner.context_for(a, b, 58.1, 0.5, 4, (frozenset(), frozenset()), 1)
+    monkeypatch.setattr(engine, "_wild_moves", lambda: ["one", "two"])
+    monkeypatch.setattr(engine, "_cuts_vocal", lambda *_: False)
+    looks = {n: live.planner.Choice(n, ctx, False, "", fit) for n, fit in (("one", 0.9), ("two", 0.2))}
+    item = live._Item(b.track, "auto", 0)
+
+    def pick(options):
+        return engine._roll(ctx, lambda: options, True, item, (frozenset(), frozenset()), 1)[0]
+
+    engine._moves = ["one", "one", "echo_out"]
+    assert pick(looks) == "two"
+    assert pick({"one": looks["one"]}) == "one"  # nothing else fits
+    engine._moves = ["one", "one", *["echo_out"] * 8]
+    assert pick(looks) == "one"
+
+
+def test_late_wild_leaves_a_clean_mix_on_the_timeline(rig, monkeypatch, wild_move):
+    engine, _, events = rig
+    original = engine._mixdown
+    late = []
+
+    def delayed(choice, old, new, *rest):
+        made = original(choice, old, new, *rest)
+        if choice.name == "test_wild":
+            late.append(choice.ctx.out.cue_s)
+            engine.mixer.cursor = made.a_from + SR
+        return made
+
+    monkeypatch.setattr(engine, "_mixdown", delayed)
+    single_step(engine)
+    assert late and late[0] > 60  # even a move with a long lead can miss
+    assert any(e.kind == "late" for e in named(events, "decision"))
+    assert engine._next.blend.tier == "clean"
+    assert engine.mixer.last_solo.song.id == IDS[120]
+    assert engine._next.blend.at < engine._on_air.runs_out
+
+
+def test_drum_alignment_can_veto_a_wild_move(rig, monkeypatch):
+    from dataclasses import replace
+
+    engine, _, events = rig
+    engine.queue(IDS[100], "end")
+    engine.queue(IDS[98], "end")
+
+    class Wild(DropOnOne):
+        tier, synced = "wild", True
+
+        def fit(self, ctx):
+            return float(ctx.in_.cue_s == 0.5)
+
+        def render(self, ctx):
+            pytest.fail("the aligned context has no fit")
+
+    def nudge(ctx, *_):
+        return replace(ctx, in_=replace(ctx.in_, cue_s=0.51)), "nudged"
+
+    monkeypatch.setitem(REGISTRY, "trial", Wild())
+    monkeypatch.setattr(live, "lock_drums", nudge)
+    engine.play()
+    engine._step(engine._stop)
+    engine.go_crazy()
+    engine._step(engine._stop)
+    engine._flush(0)
+    assert lined_up(events).tier == "clean"
+    assert any(e.kind == "fallback" for e in named(events, "decision"))
+
+
+def test_gate_uses_breaths_and_skips_moves_that_finish_the_line(rig, monkeypatch, wild_move):
+    from dj.analysis.lyrics import Lyrics
+
+    engine, _, _ = rig
+    old = click_song(100, 150, tid=IDS[100], vocals=[(0, 149)])
+    new = engine.tracks.songs[IDS[120]]
+    ctx = live.planner.context_for(old, new, 58.1, 0.5, 4, (frozenset(), frozenset()), 1)
+    choice = live.planner.Choice("test_wild", ctx, False, "")
+    assert engine._cuts_vocal("test_wild", choice)
+    words = Lyrics.model_construct(voice=[0] * 7500, words=[])
+    monkeypatch.setattr(live.lyrics, "load", lambda tid: words)
+    assert not engine._cuts_vocal("test_wild", choice)
+    words = Lyrics.model_construct(voice=[100] * 7500, words=[])
+    assert engine._cuts_vocal("test_wild", choice)
+    assert not engine._cuts_vocal("title_echo", choice)
+
+
 def test_a_render_that_comes_too_late_does_not_wipe_a_pending_change(rig, monkeypatch):
     engine, _, events = rig
     on_air(engine, events, 100, 120)
@@ -512,7 +880,7 @@ def test_lock_beats_the_plans_timing(rig):
     wait_for(lambda: named(events, "next_up"))
     engine.plan(brain(100, 90))
     wait_for(lambda: lined_up(events).to_id == IDS[90])
-    assert lined_up(events).transition == "drop_on_1"
+    assert lined_up(events).transition == "echo_out"
     assert lined_up(events).out_at_s == pytest.approx(0.5 + 19.2 * 7)  # the last phrase of 150 s
 
 
@@ -613,7 +981,7 @@ def test_a_grid_nudge_during_the_mix_survives_it(rig, monkeypatch):
 
 def test_a_move_that_fails_is_only_dropped_for_that_pair(rig, monkeypatch):
     engine, device, events = rig
-    real, asked = DropOnOne.render, []
+    real, asked = EchoOut.render, []
 
     def render(self, ctx):
         asked.append((ctx.out.track_id, ctx.in_.track_id))
@@ -621,14 +989,14 @@ def test_a_move_that_fails_is_only_dropped_for_that_pair(rig, monkeypatch):
             raise RuntimeError("no good")
         return real(self, ctx)
 
-    monkeypatch.setattr(DropOnOne, "render", render)
+    monkeypatch.setattr(EchoOut, "render", render)
     on_air(engine, events, 100)
     engine.plan(brain(100, 120))
     wait_for(lambda: named(events, "next_up") and lined_up(events).to_id == IDS[120])
-    assert lined_up(events).transition != "drop_on_1"  # the plan's song, another move
+    assert lined_up(events).transition != "echo_out"  # the plan's song, another move
     engine.plan(brain(100, 90))
     wait_for(lambda: lined_up(events).to_id == IDS[90])
-    assert lined_up(events).transition == "drop_on_1"
+    assert lined_up(events).transition == "echo_out"
 
 
 # --- trouble while lining up, lost drives and restarts ---
@@ -668,7 +1036,8 @@ def test_a_broken_dial_does_not_block_the_set(rig, monkeypatch, wild_move):
     on_air(engine, events, 100, 120)
     wait_for(lambda: named(events, "next_up"))
     assert lined_up(events).to_id == IDS[120]
-    assert len(named(events, "error")) == 2
+    wait_for(lambda: len(named(events, "error")) == 2)
+    assert engine._next.blend.tier == "clean"
 
 
 def test_a_song_that_cannot_be_lined_up_at_all_is_skipped(rig, monkeypatch):
@@ -866,11 +1235,12 @@ def test_the_queue_goes_first_once_the_drive_is_back(rig, monkeypatch, planned, 
 
 
 @pytest.mark.parametrize(("bpms", "fold"), [((134.0, 97.0), 0.5), ((100.0, 95.0), 1), ((75.0, 148.0), 2)])
-def test_transition_events_come_in_order_at_any_fold(rig, bpms, fold):
+def test_transition_events_come_in_order_at_any_fold(rig, monkeypatch, bpms, fold):
+    monkeypatch.setattr(live.rules, "veto", lambda *_: None)  # bare clicks leave holes at any tempo
     engine, device, events = rig
     old = click_song(bpms[0], 60, tid="c" * 16)
-    # 0.95 beats before the 1: a pickup, so drop_on_4 is what the planner wants
-    new = click_song(bpms[1], 60, first=5.0, tid="d" * 16, vocals=[(5.0 - 0.95 * 60 / bpms[1], 8.0)])
+    # Half a beat before the 1: a pickup, so drop_on_4 is what the planner wants
+    new = click_song(bpms[1], 60, first=5.0, tid="d" * 16, vocals=[(5.0 - 0.5 * 60 / bpms[1], 8.0)])
     engine.tracks.songs.update({song.id: song for song in (old, new)})
     engine._moves.append("bass_swap")  # not twice in a row
     engine.queue(old.id, "end")

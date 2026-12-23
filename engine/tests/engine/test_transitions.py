@@ -16,7 +16,7 @@ from dj.engine.offline import context, join
 from dj.engine.transitions import REGISTRY, Clip, Overlay, RenderPlan
 
 A, B = "a" * 16, "b" * 16
-CLEAN = ["bass_swap", "drop_on_1", "drop_on_4", "echo_out", "filter_fade"]
+CLEAN = ["bass_swap", "drop_on_1", "drop_on_4", "echo_out", "filter_fade", "last_line"]
 CUTS = CLEAN[1:]
 
 
@@ -144,12 +144,29 @@ def test_drop_on_4_brings_the_new_song_in_a_beat_early():
     _, _, _, made = render("drop_on_4")
     b = click_times(made.audio[:, 1])
     assert b[0] * SR == pytest.approx(made.land, abs=48)
-    assert not made.audio[made.land :, 0].any()  # A has stopped
     assert (made.peak - made.land) / SR == pytest.approx(60 / 95, abs=0.001)
 
 
+@pytest.mark.parametrize("name", ["drop_on_1", "drop_on_4", "filter_fade"])
+def test_old_beat_echoes_over_the_drop(name):
+    _, _, _, made = render(name)
+    tail = made.audio[made.land :, 0]
+    assert np.max(np.abs(tail[:SR])) > 0.02
+    assert np.max(np.abs(tail[-SR // 4 :])) < 0.01
+    assert any(cue.name == "echo" for _, _, cue in made.cues)
+
+
+@pytest.mark.parametrize("name", ["drop_on_1", "drop_on_4", "filter_fade"])
+def test_incoming_swell_covers_a_silent_last_beat(name):
+    a, b, ctx, made = render(name)
+    mix = mixdown(made.plan, ctx, np.zeros_like(a.audio), b.audio)
+    lead = mix.audio[mix.land - SR // 3 : mix.land - SR // 8, 1]
+    assert np.max(np.abs(lead)) > 0.005
+
+
 def test_echo_repeats_fall_on_half_beats():
-    _, _, ctx, made = render("echo_out")
+    old, new, ctx, made = render("echo_out")
+    made = mixdown(made.plan, ctx, old.audio, np.zeros_like(new.audio))  # without the new song's swell
     a = click_times(made.audio[made.start - 480 : made.land, 0], 0.02) - 0.01
     beat = 60 / ctx.out.bpm
     phase = np.abs(a / (beat / 2) - np.round(a / (beat / 2))) * beat / 2
@@ -233,3 +250,36 @@ def test_overlay_hit_and_stem_clip_land_on_the_beat(tmp_path):
     without = mixdown(replace(plan, overlays=()), ctx, silent, silent, stems)
     added = np.flatnonzero(np.abs(made.audio - without.audio)[:, 0] > 0.1)
     assert added.tolist() == [round(4 * beat)]
+
+
+@pytest.mark.parametrize("name", ["filter_fade", "drop_on_1", "last_line"])
+def test_the_echo_carries_no_old_bass(name):
+    """The echo is taken after the filter and high-passed, so no old bass rings on under the new one."""
+    a, b = click_song(100, tid=A, tone=60.0), click_song(95, tid=B)
+    ctx, _ = context(a, b, name, 4)
+    made = mixdown(REGISTRY[name].render(ctx), ctx, a.audio, np.zeros_like(b.audio))
+    before = np.abs(made.audio[: SR // 4]).max()
+    after = np.abs(made.audio[made.land + 480 : made.land + SR]).max()
+    assert after < 0.08 * before
+
+
+@pytest.mark.parametrize("level", [0, 90])
+def test_last_line_plays_the_old_drums_over_a_new_song_that_starts_empty(monkeypatch, level):
+    from dj.analysis import stems
+
+    a, b = click_song(100, tid=A), click_song(80, tid=B)
+    ctx, _ = context(a, b, "last_line", 1)
+    ctx = replace(ctx, out=replace(ctx.out, stems=frozenset(stems.NAMES)), exit_beat=1.5)
+    monkeypatch.setattr(
+        stems, "stem_levels", lambda tid: {"drums": [90 if tid == A else level] * 5000}
+    )
+    plan = REGISTRY["last_line"].render(ctx)
+    under = [c for c in plan.clips if c.deck == "a" and c.source == "drums" and c.at < plan.land]
+    assert under[0].at == 1.5 and under[-1].at + under[-1].beats == plan.land  # no gap under the echo
+    over = [c for c in plan.clips if c.deck == "a" and c.source == "drums" and c.at == plan.land]
+    assert len(over) == (level == 0)
+    if over:
+        made = mixdown(replace(plan, clips=tuple(over)), ctx, a.audio, b.audio, lambda tid, name: a.audio)
+        clicks = click_times(made.audio[:, 0], 0.02)
+        beats = (clicks - made.land / SR) / (60 / ctx.in_bpm)
+        assert len(clicks) >= 3 and np.abs(beats - np.round(beats)).max() < 0.02

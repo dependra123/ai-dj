@@ -238,19 +238,50 @@ def shifted(analysis: Analysis, offset_s: float, downbeat_index: int) -> Analysi
     )
 
 
-class StemStore:
-    """Loads stems from the cache at the song's gain."""
+STEM_LIMIT = 1_200_000_000  # bytes: two songs of about 6 minutes, four stems each
 
-    def __init__(self, config: Config) -> None:
+
+class StemStore:
+    """Loads stems from the cache at the song's gain, and keeps the last ones used within a firm limit.
+
+    A move uses the same stem in many clips, and decoding one takes up to a second.
+    """
+
+    def __init__(self, config: Config, limit: int = STEM_LIMIT) -> None:
         self.config = config
+        self.limit = limit
+        self.active = True
         self.gains: dict[str, float] = {}
+        self._held: dict[tuple[str, str, float], np.ndarray] = {}  # oldest use first
+        self._lock = threading.Lock()  # never touched by the audio callback or the render thread
+
+    @property
+    def held_bytes(self) -> int:
+        return sum(audio.nbytes for audio in self._held.values())
 
     def names(self, tid: str) -> frozenset[str]:
         folder = self.config.track_cache(tid) / "stems"
         return frozenset(n for n in ("drums", "bass", "vocals", "other") if (folder / f"{n}.flac").exists())
 
+    def keep(self, *ids: str) -> None:
+        """Let go of every song but these."""
+        with self._lock:
+            self._held = {key: audio for key, audio in self._held.items() if key[0] in ids}
+
     def __call__(self, tid: str, name: str) -> np.ndarray:
+        """Read-only: the next clip gets the same array."""
         from dj.engine.audio import read_audio
 
-        audio = read_audio(self.config.track_cache(tid) / "stems" / f"{name}.flac")
-        return audio * np.float32(self.gains.get(tid, 1.0))
+        key = (tid, name, self.gains.get(tid, 1.0))
+        with self._lock:
+            if key in self._held:
+                self._held[key] = self._held.pop(key)
+                return self._held[key]
+            audio = read_audio(self.config.track_cache(tid) / "stems" / f"{name}.flac")
+            audio *= np.float32(key[2])
+            audio.flags.writeable = False
+            while self._held and self.held_bytes + audio.nbytes > self.limit:
+                del self._held[next(iter(self._held))]
+            if self.active and audio.nbytes <= self.limit:
+                self._held[key] = audio
+            return audio

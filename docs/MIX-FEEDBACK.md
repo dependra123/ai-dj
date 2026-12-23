@@ -176,6 +176,27 @@ is 👂.
 5. The beat finder counted hi-hats as beats in 4 of 32 songs (No Idea, For The Night, goosebumps, Rack City). Building this
    sample showed it; the app is fixed and those songs are measured again.
 
+## Sample 10: the app by itself (Dec 23)
+
+Not hand-made: 11 tricks cut out of a 30-minute set the app mixed alone with Go crazy pressed for every pair. The listener
+hasn't heard it yet, so everything is 👂. Two reviewers judged it from measurements, before and after a round of fixes.
+
+| Trick | First version | After the fixes |
+|---|---|---|
+| Vinyl brake, backspin | Broken 3 times, weak once: the whole song slid down and stopped | One beat, melody only, the old drums play on at normal speed. Good twice, weak once |
+| Stutter | Good, energy holds up to the change | Good twice. Weak from KEHLANI into Hello: nothing under the roll |
+| Title echo | Weak, no beat under the echo | Good into Heartless. Weak from Die Hard: it echoes an unfinished line |
+| Beat repeat | Good once, weak twice | Weak: too short to notice |
+| Vocal handover, intro loop | – | Handover weak (level drops 5 dB under the voice), loop good |
+
+**Lessons**
+1. A trick that slows or spins must leave the drums alone. The groove is what may never stop.
+2. A finished breath is not a finished sentence. "Ain't no saving face this..." stops at a breath, but the line goes on.
+   Check the words after the breath: a short gap followed by one or two more words belongs to the same line.
+3. Judge the first two seconds of the new song before choosing where to enter. A sparse intro makes any trick feel weak.
+4. Don't use the same trick three times in eleven changes, even when it is the best one each time.
+5. Two of the three weakest changes also had a tempo jump of more than 10%.
+
 ## For the app
 
 | Need | Where | Job |

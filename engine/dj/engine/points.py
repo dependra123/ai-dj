@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from dj.analysis.lyrics import Lyrics
 from dj.contracts import Analysis
 from dj.engine.grid import BAR, Grid
 from dj.engine.transitions import Side, TransitionContext
@@ -19,25 +20,45 @@ def phrase_starts(analysis: Analysis) -> list[float]:
     return [analysis.downbeats[i] for i in analysis.phrases if i < len(analysis.downbeats)]
 
 
-def cuts_vocal(analysis: Analysis, at: float, slack_s: float = 0.12) -> bool:
-    """Would stopping the song at `at` chop a line?"""
-    return any(s.start < at - slack_s and s.end > at + slack_s for s in analysis.vocal_spans)
+def room(duration: float, entry: float, resume: float = 0.0) -> bool:
+    """Keep a minute from the entry and room for the next phrase after the mix."""
+    return (0 <= entry <= duration - min(60.0, 0.75 * duration)
+            and 0 <= resume <= duration - min(25.0, 0.4 * duration))
 
 
-def sings_until(side: Side, beat: float, slack_s: float = 0.12) -> bool:
-    """Is there a trusted vocal line between the cue and plan beat `beat`?"""
-    if side.analysis.vocal_confidence < TRUSTED:
+def singing(analysis: Analysis, start: float, end: float, words: Lyrics | None = None) -> bool:
+    if words is not None:
+        from dj.analysis.lyrics import RATE
+        return max(words.voice[max(0, int(start * RATE)):round(end * RATE) + 1], default=0) >= 12
+    if analysis.vocal_spans:
+        return any(s.start < end + 0.15 and s.end > start - 0.15 for s in analysis.vocal_spans)
+    if any(s.start <= start and s.end >= end for s in analysis.vocal_free):
         return False
-    end = side.grid.time_at(side.cue_beat + beat * side.fold)
-    return any(s.start < end - slack_s and s.end > side.cue_s + slack_s for s in side.analysis.vocal_spans)
+    return analysis.vocal_confidence < TRUSTED or bool(analysis.vocal_free)
 
 
-def mix_in(analysis: Analysis, blend: bool) -> tuple[float, str]:
+def cuts_vocal(
+    analysis: Analysis, at: float, *, words: Lyrics | None = None, leaving: bool = False
+) -> bool:  # fmt: skip
+    """leaving: the voice stops here for good, so its sentence has to be over too."""
+    if at <= 0:
+        return False
+    if words is None:
+        return singing(analysis, at, at)
+    return not (words.finished(at) if leaving else words.safe(at))
+
+
+def sings_until(side: Side, beat: float) -> bool:
+    return singing(side.analysis, side.cue_s, side.cue_s + beat * side.fold * 60 / side.bpm)
+
+
+def mix_in(analysis: Analysis, blend: bool, words: Lyrics | None = None) -> tuple[float, str]:
     """Blends use the intro. Cuts skip to the last phrase that starts before the first line."""
     starts = phrase_starts(analysis) or [analysis.downbeats[0] if analysis.downbeats else 0.0]
-    if blend or not analysis.vocal_spans:
+    lines = [w.start for w in words.words[:1]] if words else [s.start for s in analysis.vocal_spans[:1]]
+    if blend or not lines:
         return starts[0], "first phrase"
-    vocal = analysis.vocal_spans[0].start
+    vocal = lines[0]
     before = [t for t in starts if t <= vocal + 0.12]
     return (before[-1], "phrase with the first vocal") if before else (starts[0], "first phrase")
 
@@ -50,12 +71,13 @@ class OutPoint:
 
 def out_points(
     analysis: Analysis, entered_s: float, earliest_s: float, latest_s: float, cut_beat: float = 0.0,
-    soon: bool = False,
+    soon: bool = False, words: Lyrics | None = None, any_line: bool = False,
 ) -> list[OutPoint]:  # fmt: skip
     """Phrase starts we could leave on, best first. `soon` (a skip) prefers the next one.
 
-    A phrase start with a line running over it is left out when the vocal spans come from stems. While they
-    are only a guess it is ranked down instead, or most songs would have no way out.
+    Measured breaths take priority over estimated spans.
+
+    any_line: the move lets the voice finish by itself, so what is sung here doesn't matter.
     """
     beat_s = 60 / analysis.bpm
     hooks = [s.end for s in analysis.sections if s.label == "hook" and s.end >= entered_s + MIN_PLAY_S]
@@ -64,19 +86,17 @@ def out_points(
     for at in phrase_starts(analysis):
         if not earliest_s <= at <= latest_s:
             continue
-        cut = cuts_vocal(analysis, at + cut_beat * beat_s)
-        if cut and analysis.vocal_confidence >= TRUSTED:
+        leaves = at + cut_beat * beat_s
+        if not any_line and cuts_vocal(analysis, leaves, words=words, leaving=True):
             continue
         near = any(abs(end - at) < 2 * BAR * beat_s for end in hooks)
         cost = at - earliest_s if soon else abs(at - sweet)
         if at < entered_s + MIN_PLAY_S and not soon:
             cost += 60
-        cost += (12 if cut else 0) - (8 if near and not soon else 0)
+        cost -= 8 if near and not soon else 0
         why = f"phrase start at {at:.1f}s, {at - entered_s:.0f}s after it came in"
         if near:
             why += ", end of a hook"
-        if cut:
-            why += " (a vocal may be running there, but the spans are only a guess)"
         found.append((cost, OutPoint(at, why)))
     return [point for _, point in sorted(found, key=lambda item: item[0])]
 

@@ -1,15 +1,28 @@
 # TODO (state at Thu Dec 24, 2026)
 A fresh session starts here. `docs/MORNING.md` is what the user reads; this file is the lead's work list.
 
+## Overnight Dec 24 (user asleep, said "keep building")
+- Hourly check is on (session-only). After a usage limit, resume after the reset; restart a stopped Astra job from its worktree (`codex exec`, prompts in `logs/astra/`).
+- Order: finish what is running, then the list under "Next, in order". Then check everything (`check.ps1`, fresh review of what was built, fix real bugs). Then add improvement ideas to this file, most useful first, and build the small safe ones on their own branches.
+- Do not merge what needs the user's OK (Astra jobs: listen, port, smoke; lyrics-viz; idea branches). Do not install or download anything new. Do not delete files.
+- Morning: tell the user what was done and what is needed from them (`docs/MORNING.md`).
+
+## Incident Dec 24 01:35 (tell the user first in the morning)
+- A reviewer agent's probe overwrote the real `dj.db`. Lost: imported playlists, play history, requests, decision log (whatever was there). Rebuilt by scan: 61 songs, analysis and stems flags. Damaged file kept as `dj.db.broken-20261224` in the data folder.
+- Idea 1, build first: in `dj/config.py` never use the real data folder under pytest.
+- Done: 61 song names had track numbers removed (`logs/song_renames.txt`).
+
 ## Running now
+- **smoke** (Astra): smoke and ink visualizer with kinetic lyrics, `.worktrees/smoke`, `job/smoke`. Step 1 is a plan in `docs/handoff/smoke.md`; stop for the user's OK before code. `job/lyrics-viz` stays unmerged (the user disliked its look).
 - **listen** (Astra): listening lab in `tools/listen/`, `.worktrees/listen`, `job/listen`.
 - **port** (Astra): step 1 done (`.worktrees/port/docs/handoff/port.md`, committed on `job/port`); check running. Waits for the user's OK. The list is not yet checked against the hand-made scripts in `out/` (access restricted).
-- Second review of planned mixes (Claude, Opus) and Gemini lyric tagging (Claude, Sonnet).
+- 01:40: 61 songs tagged, 4 pairings (`logs/pairings_top.txt`); p review found 2 bugs, being fixed, then merge. Smoke 8/8, 180 fps (wait for OK). Listen 8/8. Port fixed, lint/types/move tests pass; full check and `render-moves` still to run. Favourites on `job/n-favourites`: Astra fixing check failures.
+- C: 13 GB free: make no new worktrees, delete nothing.
 - Voices run for the 29 new songs: `logs/voices_all.log`. Command, from `engine/`: `PYTHONUTF8=1 uv run --no-sync python -m dj.analysis.voices` (about 4 min a song, graphics card, about 11 GB of memory).
 - User asked (Dec 24): remove the track-number prefixes from song file names in `test_audio` once the voices run is done, then `python -m dj scan`.
 
 ## Next, in order
-1. **Planned mixes** (`job/m-live`, `.worktrees/m2`): finish the second review, merge main in, `pwsh scripts/check.ps1`, merge `--no-ff`, publish (`bash out/publish.sh push "<message>"`; never push `main`). Then `docs/CONTRACTS.md` (`preview`, `stamp`, `config`).
+1. **Planned mixes:** done, merged and published (Dec 24). Plans on disk are stale: re-run `plan-mixes` (item 5).
 2. **Gemini lyric tagging** (job P on `job/p-brain`): review, 3 test songs (show tags and tokens), full run, `pair-lyrics`, show the top 10 before any use. `.env` is set.
 3. **Favourites** (`job/n-favourites`, b92891a): apply `docs/contract-requests/n-hooks.patch` (place live.py hunks by function name), do "Must fix when placing" and sections 4 and 5 in `docs/contract-requests/n.md`, check, merge, publish.
 4. **Better voice for new songs:** starts by itself after 5 minutes without music, stops the moment music starts.
@@ -20,7 +33,7 @@ A fresh session starts here. `docs/MORNING.md` is what the user reads; this file
 9. **Set brain live pick and requests** (job P steps 3 and 4), after 1 and 3. Downloads (Qwen3-8B, llama.cpp Vulkan) need the user's OK.
 
 ## Waiting on the user
-- OK to merge the lyrics visualizer (`job/lyrics-viz`: 8/8, 180 fps).
+- The smoke visualizer plan (`job/smoke`). Do not merge `job/lyrics-viz`.
 - OK on the port list before any code.
 - The questions and listening list in `docs/MORNING.md` under "Needs you".
 

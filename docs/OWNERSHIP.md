@@ -22,6 +22,7 @@ A job edits only its paths, plus new files in `docs/handoff/` and `docs/contract
 | K Packaging (wave 3) | `build/`, `app/electron-builder.yml`, `engine/dj.spec` |
 | listen: Listening lab (Astra, Dec 24) | `tools/listen/`, `docs/handoff/listen.md` |
 | port: Port hand-made moves (Astra, Dec 24) | `engine/dj/engine/transitions/wild/`, `engine/tests/engine/wild/`, `docs/handoff/port.md`, `docs/contract-requests/port.md` |
+| smoke: Smoke visualizer (Astra, Dec 24) | `app/src/viz/` (with its `__tests__`), `docs/handoff/smoke.md`, `docs/handoff/smoke/`, `docs/contract-requests/smoke.md` |
 
 Wave 2 note: job H takes `fx/` and `transitions/wild/` from B, and `analysis/stems.py` from A, after both are merged; A and B no longer edit those paths.
 Job port takes `transitions/wild/` and `tests/engine/wild/` from H (merged at a8b4f20); it does not run while another job edits them.

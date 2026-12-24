@@ -40,6 +40,11 @@ def _parser() -> argparse.ArgumentParser:
     cmd = commands.add_parser("scan", help="scan the library folder (default: DJ_LIBRARY)")
     cmd.add_argument("folder", nargs="?")
 
+    cmd = commands.add_parser("tag-lyrics", help="have the LLM tag each song's cached words")
+    cmd.add_argument("--limit", type=int, help="tag at most this many untagged songs")
+
+    commands.add_parser("pair-lyrics", help="have the LLM pair lines across tagged songs")
+
     cmd = commands.add_parser("palette", help="write out/palettes.html for a file or folder")
     cmd.add_argument("target", type=_path)
 
@@ -120,6 +125,14 @@ def run(args: argparse.Namespace) -> int:
             from dj.brain.cli import match_command
 
             return match_command(args.playlist)
+        case "tag-lyrics":
+            from dj.brain.tags import tag_command
+
+            return tag_command(args.limit)
+        case "pair-lyrics":
+            from dj.brain.pairings import pair_command
+
+            return pair_command()
         case "palette":
             from dj.art import write_report
 

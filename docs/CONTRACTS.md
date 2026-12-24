@@ -93,7 +93,9 @@ move.settings(ctx) -> dict (plain JSON)                    move.replay(ctx, sett
 dj.mixplan.best_recipe(from_id, to_id, chaos, recent, *, after_s=0.0, down=()) -> MixRecipe | None    # from the cache, returns at once
 dj.mixplan.candidates(from_id, to_id, recent, *, after_s=0.0, down=(), failed=()) -> Candidates {calm, tricks}    # last complete snapshot
 dj.mixplan.replay(recipe, old, new, stems) -> Replayed {ctx, made, outgoing}    # control thread; checks the hashes first
-dj.mixplan.warm(), refresh()    # on a worker: at start, and after new analyses, effects, stems, plans or removed songs
+dj.mixplan.preview(recipe, old, new) -> (ctx, RenderPlan)    # the plan in milliseconds, nothing rendered
+dj.mixplan.stamp(config)    # changes when the saved plans do
+dj.mixplan.warm(config=None), refresh(config=None)    # on a worker: at start, and after new analyses, effects, stems, plans or removed songs
 MixRecipe { id, from_id, to_id, transition, tier, out_at_s, in_at_s, lands_at_s, bars, stretch_ratio, seed, settings, clips[], versions{},
             checks[] {name, ok, value?, note}, score, reason, audio_hash?, created_at }
 Favourite { id, name, recipe: MixRecipe, created_at, problem? }

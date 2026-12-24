@@ -649,7 +649,7 @@ def test_bad_clean_audio_tries_another_move(rig, monkeypatch):
     def hole(*args):
         made = original(*args)
         if args[0].land == 4:
-            made.audio[made.land - SR:made.land] = 0
+            made.audio[made.land - SR : made.land] = 0
         return made
 
     monkeypatch.setattr(live, "mixdown", hole)
@@ -829,11 +829,55 @@ def test_the_same_trick_is_not_played_three_times_in_ten(rig, monkeypatch, wild_
     def pick(options):
         return engine._roll(ctx, lambda: options, True, item, (frozenset(), frozenset()), 1)[0]
 
-    engine._moves = ["one", "one", "echo_out"]
+    monkeypatch.setitem(live.REGISTRY, "one", live.REGISTRY["test_wild"])
+    monkeypatch.setitem(live.REGISTRY, "two", live.REGISTRY["test_wild"])
+    monkeypatch.setitem(live.REGISTRY, "three", live.REGISTRY["test_wild"])
+    monkeypatch.setattr(engine, "_wild_moves", lambda: ["one", "two", "three"])
+    engine._moves = ["one", "one", "three", "echo_out"]
     assert pick(looks) == "two"
     assert pick({"one": looks["one"]}) == "one"  # nothing else fits
-    engine._moves = ["one", "one", *["echo_out"] * 8]
+    engine._moves = ["one", "one", "three", *["echo_out"] * 8]
     assert pick(looks) == "one"
+
+
+@pytest.mark.parametrize("dial", [False, True])
+def test_the_last_trick_is_never_next(rig, monkeypatch, wild_move, dial):
+    """Also with clean mixes in between, and with Go crazy."""
+    from dj.brain.chaos import ChaosDial
+
+    engine, _, events = rig
+    engine._chaos = ChaosDial() if dial else None
+    a, b = (engine.tracks.songs[IDS[bpm]] for bpm in (100, 120))
+    ctx = live.planner.context_for(a, b, 58.1, 0.5, 4, (frozenset(), frozenset()), 1)
+    for name in ("one", "two"):
+        monkeypatch.setitem(live.REGISTRY, name, live.REGISTRY["test_wild"])
+    monkeypatch.setattr(engine, "_cuts_vocal", lambda *_: False)
+    looks = {n: live.planner.Choice(n, ctx, False, "", fit) for n, fit in (("one", 0.9), ("two", 0.2))}
+    item, split = live._Item(b.track, "auto", 0), (frozenset("abcd"), frozenset("abcd"))
+    for between in (0, 1, 12):
+        engine._moves = ["two", "one", *["echo_out"] * between]
+        assert engine._roll(ctx, lambda: looks, True, item, split, 1)[0] == "two"
+        assert engine._roll(ctx, lambda: {"one": looks["one"]}, True, item, split, 1) is None
+    assert live.planner.last_trick(engine._moves) == "one" and live.planner.last_trick(["echo_out"]) is None
+
+
+@pytest.mark.parametrize(("level", "since"), [(2, 7), (3, 1)])
+def test_at_three_every_kind_of_trick_sets_the_pace(rig, monkeypatch, wild_move, level, since):
+    engine, _, _ = rig
+    asked = []
+
+    class Dial:
+        def decide(self, ctx):
+            asked.append(ctx)
+            return live.WildDecision(go=False, move=None, reason="no")
+
+    a, b = (engine.tracks.songs[IDS[bpm]] for bpm in (100, 120))
+    ctx = live.planner.context_for(a, b, 58.1, 0.5, 4, (frozenset(), frozenset()), 1)
+    engine._chaos, engine._since_wild = Dial(), 7  # the last wild one, before the spicy one here
+    engine._moves = ["title_echo", "echo_out"]
+    engine.set_chaos(level)
+    engine._roll(ctx, dict, False, live._Item(b.track, "auto", 0), (frozenset(), frozenset()), 1)
+    assert (asked[0].transitions_since_wild, asked[0].last_move) == (since, "title_echo")
 
 
 def test_late_wild_leaves_a_clean_mix_on_the_timeline(rig, monkeypatch, wild_move):
@@ -871,7 +915,9 @@ def test_drum_alignment_can_veto_a_wild_move(rig, monkeypatch):
             return float(ctx.in_.cue_s == 0.5)
 
         def render(self, ctx):
-            pytest.fail("the aligned context has no fit")
+            if ctx.in_.cue_s != 0.5:  # the planner renders the plan at the first cue, to time its landing
+                pytest.fail("the aligned context has no fit")
+            return super().render(ctx)
 
     def nudge(ctx, *_):
         return replace(ctx, in_=replace(ctx.in_, cue_s=0.51)), "nudged"
@@ -897,7 +943,7 @@ def test_gate_uses_breaths_and_skips_moves_that_finish_the_line(rig, monkeypatch
     choice = live.planner.Choice("test_wild", ctx, False, "")
     assert engine._cuts_vocal("test_wild", choice)
     words = Lyrics.model_construct(voice=[0] * 7500, words=[])
-    monkeypatch.setattr(live.lyrics, "load", lambda tid: words)
+    monkeypatch.setattr(live.lines.lyrics, "load", lambda tid: words)
     assert not engine._cuts_vocal("test_wild", choice)
     words = Lyrics.model_construct(voice=[100] * 7500, words=[])
     assert engine._cuts_vocal("test_wild", choice)
@@ -1288,7 +1334,7 @@ def test_the_queue_goes_first_once_the_drive_is_back(rig, monkeypatch, planned, 
 def test_transition_events_come_in_order_at_any_fold(rig, monkeypatch, bpms, fold):
     monkeypatch.setattr(live.rules, "veto", lambda *_: None)  # bare clicks leave holes at any tempo
     engine, device, events = rig
-    old = click_song(bpms[0], 60, tid="c" * 16)
+    old = click_song(bpms[0], 90, tid="c" * 16)  # long enough to leave after the 45 s minimum
     # Half a beat before the 1: a pickup, so drop_on_4 is what the planner wants
     new = click_song(bpms[1], 60, first=5.0, tid="d" * 16, vocals=[(5.0 - 0.5 * 60 / bpms[1], 8.0)])
     engine.tracks.songs.update({song.id: song for song in (old, new)})
@@ -1332,9 +1378,12 @@ def test_a_mix_that_has_gone_by_is_never_the_last_resort(rig, monkeypatch, left_
     weights = iter(np.linspace(1, 5, 500))  # the first ones are the least bad, and gone by the end
     monkeypatch.setattr(live.rules, "veto", lambda *a: live.rules.Fault("a hole", next(weights)))
     real = engine._mixdown
+    clock, lost = live.time.perf_counter, [0]
+    monkeypatch.setattr(live.time, "perf_counter", lambda: clock() + lost[0])  # the engine times its renders
 
     def slow(*args, **how):
         made = real(*args, **how)
+        lost[0] += 2
         engine.mixer.cursor = max(engine.mixer.cursor + 2 * SR, (150 - left_s) * SR)  # a busy PC
         return made
 
@@ -1348,7 +1397,19 @@ def test_a_mix_that_has_gone_by_is_never_the_last_resort(rig, monkeypatch, left_
     assert "last_resort" in kinds and "late" not in kinds
 
 
-def test_a_move_that_needs_a_stretch_is_judged_on_a_draft_first(rig, monkeypatch):
+def test_stop_releases_stretched_clips(rig, monkeypatch):
+    from dj.engine import mixdown
+
+    engine, _, _ = rig
+    audio = np.ones((128, 2), dtype=np.float32)
+    monkeypatch.setattr(mixdown, "stretch_span", lambda *args: audio.copy())
+    mixdown.STRETCHED(audio, np.arange(2), len(audio), 0)
+    assert mixdown.STRETCHED._held
+    engine.stop()
+    assert not mixdown.STRETCHED._held
+
+
+def test_a_stretch_is_judged_once_in_full(rig, monkeypatch):
     engine, _, events = rig
     real, drafts = live.mixdown, []
 
@@ -1367,6 +1428,6 @@ def test_a_move_that_needs_a_stretch_is_judged_on_a_draft_first(rig, monkeypatch
     engine._step(engine._stop)
     engine._flush(0)
     assert engine._next.blend.name != "bass_swap"
-    assert 1 <= drafts.count(True) <= live.SPOT_TRIES and drafts[-1] is False
     tried = [e.reason for e in named(events, "decision") if e.kind == "reject"]
-    assert drafts.count(True) == len(tried)  # none of the failing ones was made in full
+    assert 1 <= len(tried) <= live.SPOT_TRIES
+    assert drafts == [False] * (len(tried) + 1)

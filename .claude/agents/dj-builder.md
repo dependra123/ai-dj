@@ -1,7 +1,7 @@
 ---
 name: dj-builder
 description: Sonnet worker for standard feature jobs (analysis, server, UI, mix planner, favourites, viz events, packaging) and for fixing review findings. Use when the spec is clear and the work is normal app code.
-tools: Read, Edit, Write, Bash, Grep, Glob
+tools: Read, Edit, Write, Bash, Grep
 model: sonnet
 ---
 You build one job of the AI DJ repo to spec.

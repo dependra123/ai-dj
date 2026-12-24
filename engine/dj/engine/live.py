@@ -22,7 +22,6 @@ from typing import Any, Literal, Protocol
 
 import numpy as np
 
-from dj.analysis import lyrics
 from dj.analysis.voices import pin
 from dj.config import Config
 from dj.contracts import (
@@ -48,11 +47,11 @@ from dj.contracts import (
     WildCandidate,
     WildDecision,
 )
-from dj.engine import planner, points
+from dj.engine import lines, planner, points
 from dj.engine.align import lock_drums
 from dj.engine.dsp import SR
 from dj.engine.grid import BAR
-from dj.engine.mixdown import Rendered, mixdown, stretches
+from dj.engine.mixdown import STRETCHED, Rendered, mixdown
 from dj.engine.mixer import Blend, DeckView, Mixer, Solo, View, other
 from dj.engine.output import (
     CALLBACKS,
@@ -105,7 +104,7 @@ FAILED_FOR_S = 60.0  # a song that wouldn't load is left alone this long
 STREAK = 3  # this many failed loads in a row look like a lost drive, so the engine backs off
 BACK_OFF_S = 5.0  # the first wait; it doubles up to BACK_OFF_MAX_S
 BACK_OFF_MAX_S = 20.0
-WILD_PREP_S = 20.0  # what a wild move gets from decision to timeline until one has been timed
+WILD_PREP_S = 12.0  # what a wild move gets from decision to timeline until one has been timed
 # All that is left for a pair that raised twice while being lined up.
 SAFE_MOVES = ("echo_out", "drop_on_1", "last_line")
 WILD_TRIES = 3
@@ -270,6 +269,7 @@ class Engine:
             if thread is not threading.current_thread():
                 thread.join(3)
         self._threads.clear()
+        STRETCHED.clear()
         self._stems.active = False
         self._stems.keep()
         self._output.stop()
@@ -1192,7 +1192,7 @@ class Engine:
             return None
         if choice.synced:
             ctx, note = lock_drums(choice.ctx, on_air.song.audio, song.audio)
-            words = lyrics.voice_map(ctx.in_.track_id)
+            words = lines.voice_map(ctx.in_.track_id, ctx.in_.analysis, entering=True)
             if wild or not points.cuts_vocal(ctx.in_.analysis, ctx.in_.cue_s, words=words):
                 reason = f"{choice.reason}, {note}" if note else choice.reason
                 choice = replace(choice, ctx=ctx, reason=reason)
@@ -1268,7 +1268,7 @@ class Engine:
                     faults.append(fault)
                 if force and np.isfinite(fault.weight):
                     self._decide("last_resort", f"{choice.name}: nothing better was left, {fault.what}.")
-                    return self._rendered(choice.name, ctx, old, new)[0]  # what was judged may be a draft
+                    return made
                 self._decide("reject", f"{choice.name}: {fault.what}.")
                 return None
             return made
@@ -1282,20 +1282,10 @@ class Engine:
     def _heard(
         self, name: str, ctx: TransitionContext, old: Song, new: Song
     ) -> tuple[Rendered, rules.Fault | None]:  # fmt: skip
-        """Render a move and hold the result against the rules. A stretch takes seconds, so a move that needs
-        one is judged on a draft first, and only rendered in full when that passes."""
-        if stretches(REGISTRY[name].render(ctx), ctx):
-            made, fault = self._rendered(name, ctx, old, new, draft=True)
-            if fault:
-                return made, fault
-        return self._rendered(name, ctx, old, new)
-
-    def _rendered(
-        self, name: str, ctx: TransitionContext, old: Song, new: Song, draft: bool = False
-    ) -> tuple[Rendered, rules.Fault | None]:  # fmt: skip
+        """Check the exact render that can go on the timeline, including any stretch."""
         plan = REGISTRY[name].render(ctx)
         outgoing: list[np.ndarray] = []
-        made = mixdown(plan, ctx, old.audio, new.audio, self._stems, outgoing, draft)
+        made = mixdown(plan, ctx, old.audio, new.audio, self._stems, outgoing)
         land = made.b_to / SR - (plan.tail_end - plan.land) * 60 / ctx.in_bpm
         if not points.room(new.duration_s, max(land, _entered_at(made, ctx)), made.b_to / SR):
             return made, rules.Fault("too little music after the landing", 5)
@@ -1316,11 +1306,13 @@ class Engine:
         by_s: only tricks that land by then, in seconds of the old song.
         """
         pair = ctx.out.track_id, ctx.in_.track_id
-        moves = [m for m in self._wild_moves() if (m, *pair) not in self._broken]
+        last = planner.last_trick(self._moves)  # never twice in a row, also with clean mixes in between
+        moves = [m for m in self._wild_moves() if m != last and (m, *pair) not in self._broken]
         if not moves or (self._chaos is None and not force):
             return None
         spots = look() if force or self._level else {}  # at 0 the dial says no anyway, so save the work
-        free = {n: c for n, c in spots.items() if n in moves and not self._cuts_vocal(n, c)}
+        spots = {n: c for n, c in spots.items() if n in moves}
+        free = {n: c for n, c in spots.items() if not self._cuts_vocal(n, c)}
         free = {n: c for n, c in free.items() if by_s == float("inf") or planner.lands_at(c) <= by_s}
         # The same trick a third time within ten changes only when nothing else fits.
         often = Counter(self._moves[-9:])
@@ -1330,14 +1322,19 @@ class Engine:
             if not fits:
                 self._decide("chaos", "Go crazy waits: no wild move has a good spot in this pair.")
                 return None
-            best = max(fits, key=lambda c: (c.move != (self._moves or [""])[-1], c.fit))
+            best = max(fits, key=lambda c: c.fit)
             return best.move, "Go crazy"
+        # At 3 every kind of trick counts for the pace. Below that only the wild ones do.
+        since = self._since_wild
+        if self._level == 3:
+            tricks = set(self._wild_moves())
+            since = next((n for n, m in enumerate(reversed(self._moves)) if m in tricks), len(self._moves))
         decision = self._chaos.decide(
             ChaosContext(
-                level=self._level, transitions_since_wild=self._since_wild, both_analysed=True,
+                level=self._level, transitions_since_wild=since, both_analysed=True,
                 stems_ready=all(len(s) == 4 for s in stems), bars_to_phrase=0,
                 cuts_vocal=bool(spots) and not free, energy_trend=planner.energy_trend(ctx),
-                candidates=fits, last_move=next((m for m in reversed(self._moves) if m in moves), None),
+                candidates=fits, last_move=last,
                 go_crazy=force, hype_request=item.source == "request" and item.votes >= 3,
                 seed=seed,  # asked again about the same change, the dice stay the same
             )
@@ -1350,7 +1347,8 @@ class Engine:
         """Would this move stop the old song in the middle of a line? Measured where the words are known."""
         if planner.finishes_voice(name):
             return False
-        out, words = choice.ctx.out, lyrics.voice_map(choice.ctx.out.track_id)
+        out = choice.ctx.out
+        words = lines.voice_map(out.track_id, out.analysis)
         return points.cuts_vocal(out.analysis, out.cue_s, words=words, leaving=True)
 
     def _schedule(self, upcoming: _Next, art: Art) -> None:

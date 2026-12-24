@@ -9,6 +9,7 @@ import numpy as np
 
 from dj.analysis import lyrics
 from dj.analysis.stems import CHROMA_RATE, LEVEL_RATE, pitch_classes, pitch_rank, stem_levels, usual_offset_ms
+from dj.engine import lines
 from dj.engine.grid import BAR
 from dj.engine.transitions import Side
 from dj.engine.transitions.wild.keys import clash
@@ -39,10 +40,11 @@ class Tone:
 
 
 class Part:
-    def __init__(self, side: Side) -> None:
+    def __init__(self, side: Side, entering: bool = False) -> None:
+        """entering: the song that comes in, so only measured line ends count."""
         self.side = side
         self.split = {"drums", "bass", "vocals", "other"} <= side.stems
-        self.words = lyrics.voice_map(side.track_id) if self.split else None
+        self.words = lines.voice_map(side.track_id, side.analysis, entering) if self.split else None
         self.levels = stem_levels(side.track_id) if self.split else {}
         self.beat_s = 60 / side.bpm
         self.key = side.analysis.key.camelot
@@ -193,7 +195,22 @@ class Part:
         found = good or found
         full = [x for x in found if self.steady("drums", x[0], x[0] + 8 * fold) >= 0.45]
         whole = [x for x in full if self.never_empty(x[0], x[0] + 16 * fold)]
-        return next(iter(whole or full or found), None)
+        # 8 bars further in are worth it when nobody raps for a while here, or the music is thin.
+        good = whole or full or found
+        def cost(way: tuple[float, float]) -> float:
+            return (way[0] - good[0][0]) / (64 * fold) + self.weak_landing(way[0])
+
+        return min(good, key=cost, default=None)
+
+    def weak_landing(self, src: float) -> float:
+        """How weak the song is 4 to 8 s after coming in here, and how long until its words."""
+        from dj.engine.points import landing_cost
+
+        first, last = self.src(self.time(src) + 4), self.src(self.time(src) + 8)
+        level = max(self.plays(stem, first, last) for stem in ("drums", "bass", "other", "vocals"))
+        under = 20 * float(np.log10(0.8 / max(level, 0.05)))
+        deep = 20 * float(np.log10(0.6 / max(self.plays("bass", first, last), 0.05)))
+        return landing_cost(under, deep, lines.talks_after(self.words, self.time(src)))
 
     def strong(self, src: float) -> bool:
         """Loud enough to drop into?"""

@@ -20,7 +20,7 @@ SOFT_DB = 10.0  # a new song that opens this far under the old one sounds like t
 
 SAG_DB = 7.5  # the bars before the drop may be this much softer than the four before them
 
-MIN_PLAY_S, SWEET_PLAY_S, MAX_PLAY_S = 45.0, 75.0, 120.0
+MIN_PLAY_S, SWEET_PLAY_S, MAX_PLAY_S = 45.0, 75.0, 100.0
 
 
 def phrase_starts(analysis: Analysis) -> list[float]:
@@ -54,6 +54,26 @@ def sag(audio: np.ndarray, end: int, beat: float) -> float:
     bars = [power(audio[at : at + bar]) for at in range(split, end - bar + 1, max(1, round(beat)))]
     bars.append(power(audio[end - round(1.5 * beat) : end]) * 10**0.15)  # a short stretch swings more
     return float(max(0.0, 10 * np.log10(before / min(bars)))) if before > 1e-6 else 0.0
+
+
+def landing_cost(under_db: float, bass_db: float, talk_s: float) -> float:
+    """How weak the seconds after a drop are, 0 = strong: level and bass under the song's own, and how long
+    until somebody raps or sings. 1 is a flaw, 3 a landing to avoid."""
+    return max(0.0, under_db - 2) / 3 + max(0.0, bass_db - 3) / 4 + max(0.0, talk_s - 6) / 6
+
+
+def thinned(audio: np.ndarray) -> np.ndarray:
+    """Mono at 1500 Hz: enough to measure bass by, and quick to filter."""
+    step = SR // 1500
+    part = audio[: len(audio) // step * step].mean(axis=1, dtype=np.float32)
+    return np.asarray(part.reshape(-1, step).mean(axis=1))
+
+
+def bass(audio: np.ndarray) -> np.ndarray:
+    """The part under 150 Hz of what `thinned` returns."""
+    from scipy.signal import butter, sosfilt
+
+    return np.asarray(sosfilt(butter(4, 150, "lowpass", fs=1500, output="sos"), audio))
 
 
 def rests(audio: np.ndarray, beat: float) -> bool:

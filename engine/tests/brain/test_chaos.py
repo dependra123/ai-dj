@@ -1,3 +1,5 @@
+import random
+
 import pytest
 
 from dj.brain import ChaosDial, Library, wild_candidates
@@ -20,9 +22,37 @@ def rate(n=4000, **over):
     return sum(dial.decide(ctx(seed=s, **over)).go for s in range(n)) / n
 
 
-@pytest.mark.parametrize("level, odds", [(0, 0), (1, 0.08), (2, 0.15), (3, 0.30)])
+@pytest.mark.parametrize("level, odds", [(0, 0), (1, 0.08), (2, 0.15), (3, 1)])
 def test_dice(level, odds):
     assert rate(level=level) == pytest.approx(odds, abs=0.02)
+
+
+def test_every_second_mix_is_a_trick_at_three():
+    dial = ChaosDial()
+
+    def night(seed, misses=0.0):
+        """The moves of 2000 mixes in a row. `misses`: how often no trick fits the pair."""
+        luck, played, since, last = random.Random(seed), [], 0, None
+        for n in range(2000):
+            candidates = [] if luck.random() < misses else MOVES
+            context = ctx(transitions_since_wild=since, last_move=last, candidates=candidates, seed=n)
+            decision = dial.decide(context)
+            since, last = (0, decision.move) if decision.go else (since + 1, last)
+            played.append(decision.move)
+        return played
+
+    played = night(1)
+    assert sum(m is not None for m in played) / len(played) == pytest.approx(0.55, abs=0.03)
+    assert not any(all(m is None for m in played[i : i + 3]) for i in range(len(played)))
+    assert sum(m is not None for m in night(2, misses=0.25)) / 2000 == pytest.approx(0.46, abs=0.03)
+    tricks = [m for m in played if m]
+    assert all(a != b for a, b in zip(tricks, tricks[1:], strict=False))
+
+
+def test_only_the_last_trick_fits_so_the_mix_is_clean():
+    for forced in (False, True):
+        decision = ChaosDial().decide(ctx(candidates=MOVES[:1], last_move="a", go_crazy=forced))
+        assert not decision.go and "no wild move fits" in decision.reason
 
 
 def test_hype_raises_the_odds_but_not_from_zero():
@@ -31,12 +61,12 @@ def test_hype_raises_the_odds_but_not_from_zero():
 
 
 GATES = [
-    (dict(transitions_since_wild=3), "3 of 4", False),
+    (dict(transitions_since_wild=3, level=2), "3 of 4", False),
     (dict(both_analysed=False), "not analysed", True),
     (dict(stems_ready=False), "stems", True),
     (dict(bars_to_phrase=9), "9 bars", True),
     (dict(cuts_vocal=True), "vocal", True),
-    (dict(energy_trend="falling"), "falling", False),
+    (dict(energy_trend="falling", level=2), "falling", False),
 ]
 
 
@@ -50,7 +80,8 @@ def test_every_gate(broken, words, holds_for_go_crazy):
 
 
 def test_rising_energy_is_fine():
-    assert rate(energy_trend="rising", n=1000) > 0.2
+    assert rate(energy_trend="rising", level=2, n=1000) > 0.1
+    assert rate(energy_trend="falling", n=100) == 1  # at 3 a dip is no reason to stay calm
 
 
 def test_go_crazy_forces_it_even_at_zero():

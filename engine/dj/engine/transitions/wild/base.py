@@ -157,7 +157,7 @@ class WildMove:
 
     def settings(self, ctx: TransitionContext) -> Settings:
         """Everything this move decided for this pair, as plain JSON."""
-        a, b = Part(ctx.out), Part(ctx.in_)
+        a, b = Part(ctx.out), Part(ctx.in_, entering=True)
         ctx = replace(ctx, bars=max(ctx.bars, self.min_bars))
         found = self._choose(a, b, ctx)
         chosen = found[1] if found else covered_cut_settings(a, b, ctx)
@@ -170,7 +170,8 @@ class WildMove:
 
     def replay(self, ctx: TransitionContext, settings: Settings) -> RenderPlan:
         """The same transition again from stored settings."""
-        plan = self._assemble(self._builder(ctx, Part(ctx.out), Part(ctx.in_), settings), settings)
+        a, b = Part(ctx.out), Part(ctx.in_, entering=True)
+        plan = self._assemble(self._builder(ctx, a, b, settings), settings)
         return carry_drums(ctx, plan, ctx.carry)
 
     def _assemble(self, m: Builder, s: Settings) -> RenderPlan:
@@ -194,7 +195,7 @@ class WildMove:
         """0 also means switched off: the chaos dial never picks a move with no fit."""
         if not self.enabled:
             return 0.0
-        found = self._choose(Part(ctx.out), Part(ctx.in_), ctx)
+        found = self._choose(Part(ctx.out), Part(ctx.in_, entering=True), ctx)
         return found[0] if found else 0.0
 
 

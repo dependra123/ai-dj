@@ -90,7 +90,10 @@ PlannedTransition { from_id, to_id, transition, out_at_s, in_at_s, bars, stretch
 dj.analysis.lyrics.safe_cut(track_id, beat) -> bool        # true only at a breath   .load(track_id) -> Lyrics | None
 dj.analysis.stems.load_stems(track_id) -> Stems            .stem_levels(track_id) -> dict      # empty until the song is split
 move.settings(ctx) -> dict (plain JSON)                    move.replay(ctx, settings) -> RenderPlan   # same settings, same audio
-dj.mixplan.best_recipe(from_id, to_id, chaos, recent) -> MixRecipe | None    # from the cache, returns at once
+dj.mixplan.best_recipe(from_id, to_id, chaos, recent, *, after_s=0.0, down=()) -> MixRecipe | None    # from the cache, returns at once
+dj.mixplan.candidates(from_id, to_id, recent, *, after_s=0.0, down=(), failed=()) -> Candidates {calm, tricks}    # last complete snapshot
+dj.mixplan.replay(recipe, old, new, stems) -> Replayed {ctx, made, outgoing}    # control thread; checks the hashes first
+dj.mixplan.warm(), refresh()    # on a worker: at start, and after new analyses, effects, stems, plans or removed songs
 MixRecipe { id, from_id, to_id, transition, tier, out_at_s, in_at_s, lands_at_s, bars, stretch_ratio, seed, settings, clips[], versions{},
             checks[] {name, ok, value?, note}, score, reason, audio_hash?, created_at }
 Favourite { id, name, recipe: MixRecipe, created_at, problem? }

@@ -25,7 +25,7 @@ def test_moves_rotate_and_never_repeat():
     recent = []
     for _ in range(8):
         recent.append(choose(*songs, recent=recent).name)
-    assert set(recent) == {"bass_swap", "echo_out", "filter_fade"}
+    assert set(recent) == {"bass_swap", "echo_out", "filter_fade", "last_line"}
     assert all(a != b for a, b in zip(recent, recent[1:], strict=False))
 
 
@@ -522,6 +522,28 @@ def test_the_wait_for_the_voice_is_counted_in_the_measured_tempo(monkeypatch):
     assert after.voice_beat * 60 / after.in_.bpm == pytest.approx(waits, abs=0.002)
 
 
+def test_echo_prefers_a_level_exit_but_not_one_past_the_play_limit():
+    old = click_song(100, 200, tone=200)
+    new = click_song(130, 200, tid="b" * 16)
+    old.analysis.phrases[:] = [32, 40, 56]  # 77.3, 96.5, 134.9 seconds
+    # The song breaks down between the cue and the drop, one bar later.
+    old.audio[round(77.3 * SR) : round(79.7 * SR)] *= 0.3
+    assert choose(old, new).ctx.out.cue_s == pytest.approx(96.5)
+    spent = {("echo_out", 96.5, planner.ANY_WAY)}
+    assert choose(old, new, spent=spent).name == "filter_fade"
+    spent |= {("filter_fade", 96.5, planner.ANY_WAY), ("last_line", 96.5, planner.ANY_WAY)}
+    assert choose(old, new, spent=spent).ctx.out.cue_s == pytest.approx(77.3)
+    assert choose(old, new, spent=spent, entered_s=35).ctx.out.cue_s == pytest.approx(134.9)
+
+
+def test_an_overdue_echo_takes_the_first_breath_even_before_a_hook(monkeypatch):
+    old = click_song(100, 200)
+    new = click_song(130, 200, tid="b" * 16)
+    old.analysis.phrases[:] = [56, 64]
+    monkeypatch.setattr(planner.points, "hook_starts", lambda _: [135])
+    assert choose(old, new).ctx.out.cue_s == pytest.approx(134.9)
+
+
 def test_a_fault_in_the_old_song_rules_out_every_way_in_from_there():
     old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, tid="b" * 16)
     others = {(n, old.id, new.id) for n in REGISTRY if n != "echo_out"}
@@ -531,3 +553,95 @@ def test_a_fault_in_the_old_song_rules_out_every_way_in_from_there():
     assert (round(again.out.cue_s, 2), round(again.in_.cue_s, 2)) != (out_s, in_s)
     moved = choose(old, new, broken=others, spent={("echo_out", out_s, planner.ANY_WAY)}).ctx
     assert round(moved.out.cue_s, 2) != out_s
+
+
+def test_the_pair_decides_between_moves_that_fit_equally_well():
+    """Without a history every pair took the first move on the list: 939 of 992 were echo_out."""
+    names = []
+    for i in range(16):
+        old, new = click_song(100, 160, tid=f"{i:016x}"), click_song(130, 160, tid=f"{i + 99:016x}")
+        names.append(choose(old, new).name)
+        assert choose(old, new).name == names[-1]
+    assert max(names.count(name) for name in set(names)) <= 12 and len(set(names)) >= 2
+
+
+def test_a_song_may_not_stay_past_the_limit_when_an_exit_before_it_fits():
+    old, new = click_song(100, 260, tid="a" * 16), click_song(130, 200, tid="b" * 16)
+    old.analysis.phrases[:] = [44, 64, 80]  # 106.1, 154.1 and 192.5 s
+    assert choose(old, new, entered_s=10.0).ctx.out.cue_s == pytest.approx(106.1)
+    assert planner.points.MAX_PLAY_S <= 100
+    move = type("Late", (), {"name": "late", "tier": "spicy", "min_bars": 4, "finishes_voice": True})()
+    seen = []
+
+    def fits(ctx):
+        seen.append(ctx.out.cue_s)
+        return 0.9 if ctx.out.cue_s > 150 else 0.0
+
+    move.fit, move.render = fits, lambda ctx: REGISTRY["echo_out"].render(ctx)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(REGISTRY, "late", move)
+        pick = lambda ctx, look: ("late", "x") if "late" in look() else None  # noqa: E731
+        choice = choose(old, new, entered_s=10.0, wild=pick)
+    assert max(seen) > 150 and choice.name != "late"  # it only fits a minute too late
+
+
+def test_an_entry_skips_a_long_intro_without_words(monkeypatch):
+    """Yeah!: 28 s of beat before the first verse."""
+    from dj.analysis.lyrics import Word
+
+    old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, tid="b" * 16)
+    bar = 4 * 60 / 98
+    verse = 0.5 + 16 * bar
+    words = sung(new.id, [(verse, verse + 60)])
+    times = [verse + i / 2 for i in range(120)]
+    words.words.extend(Word(text="word", start=t, end=t + 0.3, confidence=1) for t in times)
+    shout = [Word(text="Hey", start=0.6, end=0.9, confidence=1)]
+    words.words[:0] = shout
+    monkeypatch.setattr(planner.lyrics, "voice_map", lambda tid: words if tid == new.id else None)
+    others = {(n, old.id, new.id) for n in REGISTRY if n != "echo_out"}
+    entry = choose(old, new, broken=others).ctx.in_.cue_s
+    assert 0 <= verse - entry <= 8 * bar + 0.1
+
+
+@pytest.mark.parametrize("brain", [False, True])
+@pytest.mark.parametrize("name", ["echo_out", "filter_fade", "last_line", "drop_on_1"])
+def test_a_measured_line_end_comes_before_a_weak_one(monkeypatch, name, brain):
+    old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, tid="b" * 16)
+    starts = planner.points.phrase_starts(old.analysis)
+    lines = [(a + 0.7, b) for a, b in zip([0.0, *starts], [*starts, 200.0], strict=True) if b - a > 1]
+    words = sung(old.id, lines)  # a rest at every phrase start
+    monkeypatch.setattr(planner.lyrics, "voice_map", lambda tid: words if tid == old.id else None)
+    names = {(n, old.id, new.id) for n in REGISTRY if n != name}
+    plan = None
+    if brain:
+        plan = PlannedTransition(
+            from_id=old.id, to_id=new.id, transition=name, out_at_s=77, in_at_s=0.5, bars=1, stretch_ratio=1,
+            tier="clean", reason="brain",
+        )  # fmt: skip
+
+    def leaves(weak, **more):
+        monkeypatch.setattr(planner.lines, "weak_at", lambda _, at, slack=0.05: weak(at))
+        choice = choose(old, new, broken=names, plan=plan, stems=SPLIT, **more)
+        assert choice.name == name
+        return max(planner.voice_stops(choice)), choice.reason
+
+    free, reason = leaves(lambda at: False)
+    assert "weak" not in reason
+    sure, reason = leaves(lambda at: abs(at - free) < 5)
+    assert 15 < abs(sure - free) < 40 and "weak" not in reason
+    # Nothing measured before the limit or near the plan: the weak one beats a song that stays on.
+    late, reason = leaves(lambda at: at < 125)
+    assert late < 110 and f"on a weak line end at {late:.1f}s" in reason
+
+
+def test_a_trick_that_was_the_last_one_is_not_played_from_a_plan(monkeypatch):
+    old, new = click_song(100, 200, tid="a" * 16), click_song(98, 200, tid="b" * 16)
+    trick = type("Trick", (type(REGISTRY["drop_on_1"]),), {"name": "t", "tier": "spicy", "min_bars": 1})()
+    monkeypatch.setitem(REGISTRY, "t", trick)
+    plan = PlannedTransition(
+        from_id=old.id, to_id=new.id, transition="t", out_at_s=77, in_at_s=0.5, bars=1, stretch_ratio=1,
+        tier="wild", reason="brain",
+    )  # fmt: skip
+    assert choose(old, new, plan=plan, recent=["echo_out"]).name == "t"
+    choice = choose(old, new, plan=plan, recent=["t", "echo_out"])
+    assert choice.name != "t" and "last trick" in choice.reason

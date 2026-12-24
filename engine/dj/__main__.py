@@ -46,6 +46,12 @@ def _parser() -> argparse.ArgumentParser:
     cmd = commands.add_parser("stems", help="split a folder into stems (overnight)")
     cmd.add_argument("folder", type=_path)
 
+    cmd = commands.add_parser("plan-mixes", help="work out the best mixes between songs ahead of time")
+    if "plan-mixes" in sys.argv[1:2]:  # a second to import, which `serve` shouldn't wait for
+        from dj.mixplan.cli import add_arguments
+
+        add_arguments(cmd)
+
     cmd = commands.add_parser("render-moves", help="render every wild move between two songs")
     cmd.add_argument("a", type=_path)
     cmd.add_argument("b", type=_path)
@@ -122,6 +128,10 @@ def run(args: argparse.Namespace) -> int:
             from dj.analysis.stems import separate_folder
 
             separate_folder(args.folder)
+        case "plan-mixes":
+            from dj.mixplan.cli import run as plan_mixes
+
+            return plan_mixes(args)
         case "render-moves":
             from dj.engine.fx.moves import render_moves
 

@@ -51,10 +51,10 @@ A mix engine that plays my own rap files like an open-format club DJ: quick-mixe
 | Tag drop | Recorded tag on hype moments, never over a vocal line | Wild |
 
 ## When it goes wild
-1. Gates (all must pass): 4+ transitions since last wild; both tracks fully analysed with stems ready; phrase boundary within 8 bars; no vocal line cut.
-2. Energy flat or rising. A dip after a peak gets a clean blend.
-3. Dice roll by chaos dial: 0 never, 1 = 8%, 2 = 15%, 3 = 30%.
-4. Score each wild move for fit (BPM gap, key, vocal-free spots, wordplay) and pick from the top 3 at random; never the same trick twice in a row.
+1. Gates (all must pass): 4+ transitions since last wild (not at chaos 3); both tracks fully analysed with stems ready; phrase boundary within 8 bars; no vocal line cut.
+2. Energy flat or rising. A dip after a peak gets a clean blend (not at chaos 3).
+3. Dice roll by chaos dial: 0 never, 1 = 8%, 2 = 15%, 3 = about every second mix (35% right after a trick, 75% after one normal mix, 100% after two).
+4. Score each wild move for fit (BPM gap, key, vocal-free spots, wordplay) and pick from the top 3 at random; never the same trick twice in a row, also with normal mixes in between and in Go crazy. If only the last trick fits, the mix stays clean.
 5. Go crazy forces the next transition wild. A request marked hype raises the odds for its own entrance.
 Every decision is logged with its reason.
 

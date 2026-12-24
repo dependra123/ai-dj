@@ -24,3 +24,8 @@ The no-moves test is fixed. The session uses the existing ChaosDial interface.
    For every plan keep `ctx.carry` (bars of old drums after the drop) and `ctx.voice_beat` (song beats the new song plays
    without its voice). Clean plans can't be replayed without them. Missing lyrics now produce a rule 1 problem.
 3. The approved samples used Whisper `medium.en`. The job prompt still says `small`.
+
+## Analysis and mixplan
+
+- `dj/engine/lines.py` corrects `Lyrics.ends` when a mix is planned: no ends on pickup words, more ends in long waits.
+  It belongs in `dj.analysis.lyrics`, so every caller gets the same ends. Until then `mixplan` should call `lines.voice_map` (with `entering=True` for the incoming song).

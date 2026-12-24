@@ -359,7 +359,7 @@ class LastLine:
         if not whole:
             clips.append(Clip("a", -2, end + 2, -2, "vocals", follow=False, gain=((-2, 0.0),), echo=echo))
         beds: tuple[tuple[Literal["drums", "bass", "other"], float, float], ...] = (
-            ("drums", 1.0, 0.9), ("bass", 0.9, 0.7), ("other", 0.9, 0.6),
+            ("drums", 1.0, 0.95), ("bass", 1.0, 0.85), ("other", 0.95, 0.7),
         )  # fmt: skip
         src, at = _steady_bar(ctx, stop), stop
         while at < land - 1e-6:  # one bar at a time, so a borrowed bar loops
@@ -370,7 +370,7 @@ class LastLine:
                     clips.append(Clip(
                         "a", at, size, src + (at - stop) % BAR, stem, follow=False,
                         gain=((at, level[0]), (at + size, level[1])),
-                        sweeps=(Sweep("hpf", ((stop, 30.0), (land, 260.0))),) if stem == "drums" else (),
+                        sweeps=(Sweep("hpf", ((stop, 30.0), (land, 260.0))),) if stem == "other" else (),
                     ))  # fmt: skip
             at += size
         clips += [_swell(ctx, land), Clip("b", land, BAR, 0)]

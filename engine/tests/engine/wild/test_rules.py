@@ -415,6 +415,47 @@ def test_a_dip_just_before_the_drop_is_a_fault(pair):
         assert sag_db(dip, old) > 8
 
 
+def test_a_breakdown_only_fails_if_the_mix_deepens_it(pair):
+    from dj.engine.dsp import SR
+    from dj.engine.mixdown import mixdown
+    from dj.engine.transitions.wild.rules import sag_db, veto
+
+    a, b = pair
+    ctx = context(a, b, 1)
+    old, new = a.song.audio.copy(), b.song.audio
+    outgoing = []
+    made = mixdown(REGISTRY["echo_out"].render(ctx), ctx, old, new, loader(a, b), outgoing)
+    bar = round(4 * 60 / ctx.out.bpm * SR)
+    end = made.a_from + made.land
+    old[end - bar : end] *= 0.3
+    last = slice(made.land - bar, made.land)
+    # Use the original breakdown in the mix, then fade it another 3 dB.
+    made.audio[last] = outgoing[0][last] = old[end - bar : end]
+    assert sag_db(made, old) > 9
+    assert veto(made, ctx, old, new, outgoing[0], "echo_out") is None
+    for audio in (made.audio, outgoing[0]):
+        audio[last] *= 0.7
+    fault = veto(made, ctx, old, new, outgoing[0], "filter_fade")
+    assert fault and fault.old and "sinks" in fault.what
+
+
+def test_a_roll_after_one_quiet_bar(data):
+    from test_moves import play
+
+    from dj.engine.dsp import SR
+    from dj.engine.transitions.wild.rules import roll_db
+
+    a, b, ctx, settings, plan = play(data, "beat_repeat")
+    made = layers(plan, ctx, a.song.audio, b.song.audio, loader(a, b)).both
+    begin = settings["land"] - settings["roll"]
+    at = round((made.tempo.seconds(begin) - made.tempo.seconds(plan.start)) * SR)
+    bar = round(4 * 60 / ctx.out.bpm * SR)
+    assert at >= bar
+    made.audio[at - bar : at] *= 0.2
+    full, bass = roll_db(made, a.song.audio, begin)
+    assert full > 6 and bass > 9
+
+
 def test_a_roll_stays_near_the_music_before_it(data):
     from test_moves import play
 
@@ -446,3 +487,32 @@ def test_a_last_beat_that_falls_away_is_a_fault_of_the_old_song(pair):
         part[last] *= 0.3
     fault = veto(made, ctx, a.song.audio, b.song.audio, outgoing[0], "echo_out")
     assert fault.old and np.isfinite(fault.weight)
+
+
+def test_a_short_stop_of_the_song_itself_is_no_hole(pair):
+    """Every way out of some songs was refused for a 0.4 s stop that belongs to their beat."""
+    assert ducked(pair, 0.7, original=True, early=5) == []
+    assert ducked(pair, 0.7, early=5)  # the mix alone made this one
+    assert ducked(pair, 0.7, original=True, early=0.3)  # and this one is right on the drop
+    assert ducked(pair, 0.7, original=True, early=0.7)  # it ends on the drop, which is no better
+
+
+def test_a_climb_keeps_its_level_and_its_kick(data):
+    """tempo_jump into Yeah! lost 6 dB and its bass over the last 4 s."""
+    from test_moves import play
+
+    from dj.engine.dsp import SR
+    from dj.engine.mixdown import mixdown
+    from dj.engine.transitions.wild.rules import BUILD_DB, build_db, veto
+
+    a, b, ctx, settings, plan = play(data, "tempo_jump")
+    outgoing = []
+    made = mixdown(plan, ctx, a.song.audio, b.song.audio, loader(a, b), outgoing)
+    full, _, last = build_db(made, a.song.audio, settings["climb"])
+    assert full < 2 and last < 3
+    end = slice(made.land - 4 * SR, made.land)
+    for part in (made.audio, outgoing[0]):
+        part[end] *= 0.66  # under 4 dB: less than any other rule minds
+    full, _, last = build_db(made, a.song.audio, settings["climb"])
+    assert full > BUILD_DB
+    assert "the build loses" in veto(made, ctx, a.song.audio, b.song.audio, outgoing[0], "tempo_jump").what

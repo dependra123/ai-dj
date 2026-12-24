@@ -19,7 +19,9 @@ def test_an_hour_of_set(crate):
     assert len({s.track_id for s in steps}) == len(steps)  # nothing twice within two hours
     assert all(s.plan.reason for s in steps)
     wild = [i for i, s in enumerate(steps) if s.wild and s.wild.go]
-    assert wild and all(b - a > 4 for a, b in zip(wild, wild[1:], strict=False))
+    assert 0.35 < len(wild) / len(steps) < 0.65  # chaos 3 is about every second mix
+    calm = [i for i, s in enumerate(simulate(crate.library, 7200, seed=3, chaos=2)) if s.wild and s.wild.go]
+    assert calm and all(b - a > 4 for a, b in zip(calm, calm[1:], strict=False))
     moves = [steps[i].wild.move for i in wild]
     assert all(a != b for a, b in zip(moves, moves[1:], strict=False))
     assert steps[1].title in format_set(steps)

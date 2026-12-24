@@ -15,7 +15,7 @@ import numpy as np
 
 from dj.analysis import lyrics
 from dj.analysis.stems import CHROMA_RATE, pitch_classes, pitch_rank
-from dj.engine import points
+from dj.engine import lines, points
 from dj.engine.dsp import SR
 from dj.engine.grid import BAR
 from dj.engine.mixdown import Rendered, StemLoader, mixdown
@@ -31,9 +31,13 @@ ON = 0.15  # a clip under this gain isn't heard
 HEARD_DB = -34.0  # a layer this far under the music still counts as audible
 HOLE_DB = -30.0
 LEAST_HOLE_S = 0.3
+DROP_S = 0.05  # a stop that ends this close to the drop runs into it
+OWN_REST_S = 0.65  # a stop of the song itself may last this long near a change
 THIN_DB = 9.0  # a voice held back takes 3 to 7 dB with it over a full beat
 GONE_S = 0.4  # 15 dB under the original for this long is a gap, whatever the bass does
-ROLL_DB, ROLL_BASS_DB = 6.0, 9.0  # a roll may top the two bars before it by this much
+ROLL_DB, ROLL_BASS_DB = 6.0, 9.0  # over either the last bar or the last two
+ADDED_SAG_DB = 2.0  # allow for small level differences when the old song itself breaks down
+BUILD_DB, BUILD_BASS_DB, LAST_BASS_DB = 3.0, 4.0, 6.0  # what a climb may lose before the drop
 LAST_DB = 9.0  # and so may the last beat before the drop, against the old song left alone
 OPEN = frozenset(("fake_drop", "reverse_swell", "tone_play"))  # they empty the old song on purpose
 # Tricks that may not thin the old song out before the drop.
@@ -224,6 +228,12 @@ def holes(made: Rendered, old: np.ndarray, new: np.ndarray) -> list[Problem]:
             if beat(right) - beat(left) <= 0.50001 or (right - left) * STEP < LEAST_HOLE_S:
                 continue
             length_s = (right - left) * STEP
+            # The song's own short stop is part of its beat, unless it comes right on the drop.
+            quiet = 1.6 * (before if left < drop else after) * 10**-1.2
+            own_rest = (original[left:right] < quiet).mean() > 0.9
+            on_drop = left < drop + 60 / tempo.bpm_after(plan.land) / STEP and right > drop - DROP_S / STEP
+            if own_rest and not on_drop and length_s <= OWN_REST_S:
+                continue
             found.append(Problem(8, beat(left), f"{label} hole for {length_s:.2f}s", length_s, beat(right)))
     return found
 
@@ -346,8 +356,7 @@ def sag_db(made: Rendered, old: np.ndarray) -> float:
 
 
 def roll_db(made: Rendered, old: np.ndarray, begin: float) -> tuple[float, float]:
-    """How much louder a roll from plan beat `begin` to the drop is than the two bars before it:
-    (all of it, only the bass)."""
+    """Roll against the quieter of the last bar and the last two, for full mix and bass separately."""
     from scipy.signal import butter, sosfilt
 
     tempo = made.tempo
@@ -356,10 +365,31 @@ def roll_db(made: Rendered, old: np.ndarray, begin: float) -> tuple[float, float
     lead = slice_padded(old, made.a_from - size, size)
     heard = np.concatenate((lead, made.audio[: made.land]))
     low = sosfilt(butter(4, 150, "lowpass", fs=SR, output="sos"), heard, axis=0)
-    full, bass = (
-        10 * np.log10(points.power(x[size + at :]) / points.power(x[at : size + at])) for x in (heard, low)
+
+    def rise(x: np.ndarray) -> float:
+        before = x[at : size + at]
+        ref = min(points.power(before), points.power(before[size // 2 :]))
+        return float(10 * np.log10(points.power(x[size + at :]) / ref))
+
+    return rise(heard), rise(low)
+
+
+def build_db(made: Rendered, old: np.ndarray, begin: float) -> tuple[float, float, float]:
+    """What a build that starts on plan beat `begin` loses against the two bars before it, in its last 4 s:
+    (all of it, its bass, the bass in the last beat)."""
+    from scipy.signal import butter, sosfilt
+
+    tempo = made.tempo
+    size = round(2 * BAR * 60 / tempo.bpm(begin) * SR)
+    at = round((tempo.seconds(begin) - tempo.seconds(made.plan.start)) * SR)
+    heard = np.concatenate((slice_padded(old, made.a_from - size, size), made.audio[: made.land]))
+    low = sosfilt(butter(4, 150, "lowpass", fs=SR, output="sos"), heard, axis=0)
+    beat = round(60 / tempo.bpm(made.plan.land - 0.5) * SR)
+    full, bass, last = (
+        10 * np.log10(points.power(x[at : at + size]) / points.power(x[-end:]))
+        for x, end in ((heard, 4 * SR), (low, 4 * SR), (low, beat))
     )
-    return float(full), float(bass)
+    return float(full), float(bass), float(last)
 
 
 def sink_db(made: Rendered, old: np.ndarray, new: np.ndarray) -> float:
@@ -444,7 +474,7 @@ def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarra
     voices = []
     sides: tuple[tuple[Deck, Side], ...] = (("a", ctx.out), ("b", ctx.in_))
     for deck, side in sides:
-        words = lyrics.voice_map(side.track_id)
+        words = lines.voice_map(side.track_id, side.analysis, deck == "b")
         if words is None:
             continue
         sung = _look(made.plan, side, deck, words)
@@ -461,7 +491,10 @@ def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarra
     # Without stems an echo rings alone over its last beats, and nothing can play under it.
     if name not in OPEN and ctx.out.stems:
         if (sag := sag_db(made, old)) > points.SAG_DB:
-            return Fault(f"sinks {sag:.0f} dB just before the drop", sag / 20, old=True)
+            beat = 60 / made.tempo.bpm(made.plan.land - 0.5) * SR
+            own = points.sag(old, made.a_from + made.land, beat)
+            if sag > own + ADDED_SAG_DB:
+                return Fault(f"sinks {sag:.0f} dB just before the drop (song {own:.0f})", sag / 20, old=True)
         if (lost := lost_db(made, old)) > LAST_DB:
             return Fault(f"its last beat is {lost:.0f} dB down", lost / 20, old=True)
     if gaps := holes(made, old, new):
@@ -480,6 +513,11 @@ def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarra
             full, bass = roll_db(made, old, begin)
             if full > ROLL_DB or bass > ROLL_BASS_DB:
                 return Fault(f"the roll is {full:.0f} dB over the music before it, its bass {bass:.0f}", 1)
+    if name == "tempo_jump":
+        full, bass, last = build_db(made, old, made.plan.tempo[0][0] - BAR)
+        if full > BUILD_DB or bass > BUILD_BASS_DB or last > LAST_BASS_DB:
+            what = f"the build loses {full:.0f} dB, its bass {bass:.0f} and {last:.0f} in the last beat"
+            return Fault(what, 1)
     if (sunk := sink_db(made, old, new)) > points.SOFT_DB:
         return Fault(f"opens {sunk:.0f} dB under the old song", sunk / 20)
     if name in KEEPS_LEVEL and lost_db(made, old) > 5:
@@ -506,7 +544,7 @@ def check(plan: RenderPlan, ctx: TransitionContext, heard: Layers) -> list[Probl
     sung: dict[str, _Singing] = {}
     sides: tuple[tuple[Deck, Side], ...] = (("a", ctx.out), ("b", ctx.in_))
     for deck, side in sides:
-        words = lyrics.load(side.track_id)
+        words = (lines.sure if deck == "b" else lines.heard)(lyrics.load(side.track_id), side.analysis)
         if words is None:
             what = f"can't check the {deck} voice: song {side.track_id} has no lyrics"
             found.append(Problem(1, plan.start, what))

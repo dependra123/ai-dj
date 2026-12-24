@@ -17,29 +17,30 @@
 - **Pre-planned mixes** are merged too, but the live app doesn't use them yet.
 - **Sample 15** (7 of the new songs, joined from planned mixes, 13 minutes, plus a 3:20 version with only the transitions) and **sample 16** (hand-made and wild, 2:41; listen to the one called "fixed") are on your phone.
 
-## Still going (Dec 23, about 18:55)
-- **29 more songs (AI DJ set 2):** all measured, 19 split with word timings, 17 with their better voice. When all are done they move into `test_audio`, as you asked.
+## Still going (Dec 23, about 20:50)
+- **29 more songs (AI DJ set 2):** all measured, split and timed, and all have their better voice. They move into `test_audio` once the app is closed and no job reads that folder.
 - **Live mixing on songs it hasn't met:** the app left them too late and used too few tricks (17 to 20 minutes for 10 songs, 1 to 3 tricks). An agent is fixing that, together with quiet builds, thin landings and too many echo-outs.
-- **Pre-planned mixes:** six small fixes are in review. Then they get connected to the app, and all pairs are planned. That takes about 15 hours for 61 songs, so it runs over a few nights.
-- **Switching your 32 songs to the better voices** starts when the splitting is done, about 5 minutes a song.
+- **Pre-planned mixes:** the last fixes are merged and on GitHub (8 of 8 checks). They get connected to the app after the live mixing fixes. Then all pairs are planned, which takes several nights.
+- **Switching your 32 songs to the better voices** is running (about 2 hours from 20:55).
 - **Less token use:** agents, docs and check scripts are leaner. Still to do when their jobs are done: `analyze`, `stems` and `plan-mixes` send the line per song or pair to `logs/`, and `docs/handoff/h.md` shrinks to 40 lines (the live mixing agent does that).
-- **Favourites** are being built. Then: AI bridges, installer
+- **Favourites** are built and reviewed. The review findings are being fixed, then they get connected to the app. Then: AI bridges, installer.
+- **RTK** (shorter command output) is installed. It starts working when you restart Claude Code from a new terminal. Wait until no agents are running.
 
 ## Needs you
+- **Chaos 3** reaches about 4 tricks in 10 mixes in simulation, not every second one: many song pairs have no trick that fits. To get that far, the "energy is falling, stay clean" rule is off at chaos 3 only. Fine?
+- **Line ends:** where a song has no clear breath in time, the mixer still uses a weaker end (a third of test mixes). Listen at Taste 1:03 and Mask Off 1:17 and 1:37 when those songs leave there.
+- **Sample 17, the wild mix** (6:12, 10 songs) is on your phone. Nobody has heard it. Check the end of Dre's line at 0:38, and whether the speed changes at 3:21 and 5:03 feel right.
+- **Disk:** C: is about 98% full (21 GB free). `out/` holds about 17 to 19 GB of old samples and test files. May I clear old ones? Nothing older gets deleted without your OK.
 1. Listen to samples 15 and 16 and write down the times you like or don't like. Then sample 14 (sent at about 15:45: the songs of sample 11 with today's fixes, still the old voices). More than half the clean mixes now start the new song without its voice for a moment. Does that feel good? If you have time, also listen to sample 12 (hype, 8 minutes, the app on its newest code) and write down the times that sound off or go quiet. The dip at 4:00 was real and is fixed since.
 2. Open `out/fxbank.html` in your browser and say which effects sound bad.
 3. Try the phone request page on your phone, with the app open.
 4. Tap along to check the speed of Hello (131), 2 MUCH $ (134), So Easy (70), KEHLANI Remix (159.6) and Going Bad (86).
 5. What should Lock do? For now: stay on this song until its last good exit. Skip still works.
 6. The plain cut on the first beat (`drop_on_1`) came up too often in the silent run. It is becoming a last resort, covered with an echo or a swell. Say if you want it gone completely.
-7. How wild should chaos 3 be? The plan says a 30% chance with at least 4 normal mixes in between. In a simulated 45 minutes that gave 4 tricks in 23 mixes. I'd raise it to about every second mix. Yes or no?
-8. Better sound for low quality songs: 31 of your 32 songs have full treble (up to about 19 to 20 kHz). Only Still D.R.E. is cut off, at 16 kHz. Name any other song that sounds bad to you, and where. Planned after the current jobs: matching brightness and bass between songs, with your files left untouched.
-9. When you add a new song, it gets the quick split by itself. The better voice needs your graphics card for about 3 minutes, and the app can't tell if you are gaming, so that part is off for now. Should the app do it by itself after 5 minutes without music, or do you want to start it yourself?
-10. Listen to Rack City from 2:50 to 3:08 in the new voices when they are in. From 2:56 to 3:02 the new voice is silent where the old split has something faint. No words were found there, so it is probably beat that the old split took for a voice.
-11. The planner's rules still refuse 4 of the 7 changes you liked in the samples (they still play live). Tell me if you would like more daring planned mixes.
-12. Favourites: should a favourite with a wild move still play at chaos 0? For now it does.
-13. Favourites: when you play one from the panel, the set pauses and stays paused. Should it start again by itself?
-14. Which new transitions from sample 16 do you want in the app? 0:49 one voice over a beat change, 1:21 beat juggle, 1:39 speed-up with a chopped word, 2:03 the next song's intro over the old kicks.
+7. Better sound for low quality songs: 31 of your 32 songs have full treble (up to about 19 to 20 kHz). Only Still D.R.E. is cut off, at 16 kHz. Name any other song that sounds bad to you, and where. Planned after the current jobs: matching brightness and bass between songs, with your files left untouched.
+8. Listen to Rack City from 2:50 to 3:08 in the new voices when they are in. From 2:56 to 3:02 the new voice is silent where the old split has something faint. No words were found there, so it is probably beat that the old split took for a voice.
+9. The planner's rules still refuse 4 of the 7 changes you liked in the samples (they still play live). Tell me if you would like more daring planned mixes.
+10. Which new transitions from sample 16 do you want in the app? 0:49 one voice over a beat change, 1:21 beat juggle, 1:39 speed-up with a chopped word, 2:03 the next song's intro over the old kicks.
 
 ## Failed or not checked
 - This morning 14 of the 992 possible song pairs had no fully clean mix. With today's fixes it is 2, both out of Rack City.

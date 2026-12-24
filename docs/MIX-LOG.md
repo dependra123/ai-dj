@@ -238,3 +238,27 @@ The first version got 6.5/10 from the reviewer (by measurement). The fixed versi
 | Clipping: pedalboard's Limiter adds make-up gain | Own look-ahead limiter, true peak -1.2 dB, 0.6 dB on average |
 | The chopped "hot" was heard as "ah, so" | Transcribe a chopped word on its own before using it |
 | The reviewer asked for more of Nelly at 1:39. Transcribing it showed that was the start of his next line | Check a proposed voice cut with the speech model, not only by level |
+
+## Sample 17: wild mix (Dec 23)
+
+Hand-made, 6:12, 93 to 104 BPM with a 75 to 78 BPM middle: Still D.R.E., Drop It Like It's Hot, Gold Digger, Hypnotize, X Gon' Give It To Ya,
+HUMBLE., Mask Off, POWER, Stronger, Rack City. Script `out/mix_wild/build.py`. Reviewed once, then fixed and measured again,
+not reviewed again. No verdict from the listener yet, so every move is 👂.
+
+| Time | New move | Status |
+|---|---|---|
+| 0:59 | Call and response: Snoop and Kanye trade lines, each on his own drums, trades getting shorter | 👂 |
+| 3:21 | Tempo pivot 100 to 75 BPM: three beats of the new song against four of the old, no slowing down | 👂 |
+| 4:22 | Argument: "No one man should have all that power" answered by "Sit down", "Be humble" | 👂 |
+| 5:03 | The pivot in reverse, 78 to 104 BPM | 👂 |
+
+| Found | Fix |
+|---|---|
+| POWER's chant sat under Stronger's robot voice: two voices | Chants are in the vocal stem. Use drums, bass and other when another voice is on top |
+| Biggie cut before "paid", HUMBLE cut inside "Pull up on your block" | A gap in level isn't the end of a sentence: read the words on both sides of the cut |
+| "Get down" cuts kept the start of the next word | On a looped line, find the dip in every repeat and use the one that is clearest |
+| Three drops were no stronger than their builds above 300 Hz | Brighten the first bar and add claps; keep the build's hats and rolls lower |
+| About 25 short dips where only sparse drums played | Off-beat and 16th hats, a little room reverb, or the last song's melody underneath |
+| Clap roll plus reverse cymbal ended nearly every section | Keep it for the big drops |
+
+A pivot works when 3 beats of one song last as long as 4 of the other (75 and 100, 78 and 104 BPM).

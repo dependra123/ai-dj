@@ -418,7 +418,8 @@ def test_a_new_voice_is_not_held_back_over_a_rest(data, monkeypatch):
         assert (part.voice_in(inside) is not None) == fine
 
 
-def test_a_roll_from_a_fuller_bar_comes_down_to_the_music_before_it(data, monkeypatch):
+@pytest.mark.parametrize("beats", [8, 4])
+def test_a_roll_from_a_fuller_bar_comes_down_to_the_music_before_it(data, monkeypatch, beats):
     """Rack City: a breakdown, and then a roll 12 dB over it with the bass 18 dB up."""
     from dj.analysis import stems
     from dj.engine.transitions.wild.song import Part
@@ -427,14 +428,16 @@ def test_a_roll_from_a_fuller_bar_comes_down_to_the_music_before_it(data, monkey
     assert settings["bed"] == 1
     begin = settings["land"] - settings["roll"]
     levels = {k: list(v) for k, v in stems.stem_levels(a.song.id).items()}
-    first = round((ctx.out.cue_s + (begin - 8) * 60 / ctx.out.bpm) * stems.LEVEL_RATE)
+    first = round((ctx.out.cue_s + (begin - beats) * 60 / ctx.out.bpm) * stems.LEVEL_RATE)
     last = round((ctx.out.cue_s + begin * 60 / ctx.out.bpm) * stems.LEVEL_RATE)
     for name in ("drums", "bass", "other"):
-        levels[name][first:last] = [v * 0.35 for v in levels[name][first:last]]
+        levels[name][first:last] = [v * 0.4 for v in levels[name][first:last]]
     real = stems.stem_levels
-    monkeypatch.setattr(stems, "stem_levels", lambda tid: levels if tid == a.song.id else real(tid))
+    monkeypatch.setattr("dj.engine.transitions.wild.song.stem_levels",
+                        lambda tid: levels if tid == a.song.id else real(tid))
     lower = REGISTRY["beat_repeat"].settings(ctx)
+    assert lower["bed"] < settings["bed"]
     part, begin = Part(ctx.out), lower["land"] - lower["roll"]
     for stem in ("drums", "bass"):
         roll = part.plays(stem, lower["groove"], lower["groove"] + 4) * lower["bed"]
-        assert roll < 1.5 * part.plays(stem, begin - 8, begin)
+        assert roll < 1.5 * part.plays(stem, begin - beats, begin)

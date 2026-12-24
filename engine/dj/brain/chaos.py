@@ -10,8 +10,11 @@ from dj.contracts import ChaosContext, WildDecision
 
 log = logging.getLogger(__name__)
 
-ODDS = {0: 0.0, 1: 0.08, 2: 0.15, 3: 0.30}
-MIN_TRANSITIONS_SINCE_WILD = 4
+ODDS = {0: 0.0, 1: 0.08, 2: 0.15}
+MIN_TRANSITIONS_SINCE_WILD = 4  # up to level 2
+# Level 3: by the number of normal mixes since the last trick. Just over half when a trick fits every pair,
+# so that a real set, where many pairs have none, still gets close to every second mix.
+WILDEST = (0.35, 0.75, 1.0)
 MAX_BARS_TO_PHRASE = 8
 HYPE_FACTOR = 2.0
 TOP_PICKS = 3
@@ -49,12 +52,12 @@ class ChaosDial:
         if not ctx.go_crazy:
             if ctx.level == 0:
                 blocked.append("chaos is 0")
-            if ctx.transitions_since_wild < MIN_TRANSITIONS_SINCE_WILD:
+            if ctx.level < 3 and ctx.transitions_since_wild < MIN_TRANSITIONS_SINCE_WILD:
                 blocked.append(
                     f"only {ctx.transitions_since_wild} of {MIN_TRANSITIONS_SINCE_WILD} "
                     "transitions since the last wild one"
                 )
-            if ctx.energy_trend == "falling":
+            if ctx.level < 3 and ctx.energy_trend == "falling":
                 blocked.append("energy is falling")
         if blocked:
             return _clean(("Go crazy waits: " if ctx.go_crazy else "clean: ") + ", ".join(blocked))
@@ -63,7 +66,8 @@ class ChaosDial:
         if ctx.go_crazy:
             why = "Go crazy"
         else:
-            odds = ODDS[ctx.level]
+            since = min(ctx.transitions_since_wild, len(WILDEST) - 1)
+            odds = WILDEST[since] if ctx.level == 3 else ODDS[ctx.level]
             if ctx.hype_request:
                 odds = min(1.0, odds * HYPE_FACTOR)
             roll = rng.random()

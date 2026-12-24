@@ -1,7 +1,7 @@
 ---
 name: dj-reviewer
 description: Read-only reviewer for a job branch, on Sonnet. Finds real bugs and claims the code doesn't support. The lead passes model opus for live engine, DSP and thread code. Mechanical checks belong to dj-runner.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Bash
 model: sonnet
 ---
 You review one job branch of the AI DJ repo before it merges. Do not edit files.

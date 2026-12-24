@@ -174,16 +174,25 @@ class _Stretched:
         self.limit = limit  # bytes
         self._lock = threading.Lock()  # render workers only, never the audio callback
         self._held: dict[tuple[object, ...], tuple[weakref.ref[np.ndarray], np.ndarray]] = {}
+        self._generation = 0
+
+    def clear(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self._held.clear()
 
     def __call__(self, audio: np.ndarray, wanted: np.ndarray, frames: int, semitones: float) -> np.ndarray:
         key = (id(audio), np.round(wanted, 1).tobytes(), frames, semitones)
         with self._lock:
+            generation = self._generation
             held = self._held.pop(key, None)
             if held is not None and held[0]() is audio:  # an id can come back for another song
                 self._held[key] = held
                 return held[1].copy()
         piece = stretch_span(audio, wanted, MAP_STEP, frames, semitones)
         with self._lock:
+            if generation != self._generation:  # stop() while the worker was stretching
+                return piece
             self._held = {k: v for k, v in self._held.items() if v[0]() is not None}
             self._held[key] = weakref.ref(audio), piece.copy()
             while sum(x.nbytes for _, x in self._held.values()) > self.limit:

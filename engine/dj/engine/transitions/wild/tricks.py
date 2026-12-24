@@ -64,7 +64,8 @@ class BeatRepeat(WildMove):
                     continue
                 # Never louder than the music it grows out of: a groove or hit from a fuller bar comes down.
                 caps = [
-                    1.4 * a.plays(stem, begin - 8, begin) / max(a.plays(stem, at, at + size), 0.01)
+                    1.4 * min(a.plays(stem, begin - bars * BAR, begin) for bars in (1, 2))
+                    / max(a.plays(stem, at, at + size), 0.01)
                     for stem, at, size in (("drums", groove, BAR), ("bass", groove, BAR), ("other", hit, 1))
                 ]
                 bed = round(min(1.0, max(caps[:2])), 2)
@@ -493,7 +494,7 @@ class TempoJump(WildMove):
         # Only a new bass and melody of its own may push them out before the drop.
         for stem, gone in (("bass", min(joins + 2, land)), ("other", land)):
             full = max(joins, begin + 1)
-            going = ((full, 1.0), (gone, 0.0)) if s["melody"] else ((begin, 1.0), (land, 0.7))
+            going = ((full, 1.0), (gone, 0.0)) if s["melody"] else ((begin, 1.0), (land, 0.95))
             m.chopped_drums("a", begin, land, begin, stem=stem, gain=going)
         fold = m.fold("b")
         if s["melody"]:
@@ -503,13 +504,14 @@ class TempoJump(WildMove):
                       sweeps=(Sweep("lpf", ((joins, 500.0), (land, 9000.0))),))  # fmt: skip
         m.chopped_drums(
             "a", begin, land + BAR, begin,
-            gain=((begin, 1.0), (land - 0.01, 0.9), (land, 0.35), (land + BAR, 0.0)),
-            sweeps=(Sweep("hpf", ((begin, 40.0), (land, 300.0))),),
+            gain=((begin, 1.0), (land - 0.01, 1.0), (land, 0.35), (land + BAR, 0.0)),
+            # Its kick carries the build to the last beat, and leaves the first new one alone.
+            sweeps=(Sweep("hpf", ((begin, 40.0), (land - 0.25, 45.0), (land, 300.0))),),
         )  # fmt: skip
         for at in range(round(begin), round(land), BAR):
             m.chopped_drums(
                 "b", at, at + BAR, s["drum_bar"], gain=((begin, 0.3), (land, 0.95)),
-                sweeps=(Sweep("hpf", ((begin, 500.0), (land, 60.0))),),
+                sweeps=(Sweep("hpf", ((begin, 500.0), (land, 150.0))),),
             )  # fmt: skip
         if s["bridge"]:
             from dj.engine.fx.pieces import sound

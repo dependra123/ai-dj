@@ -10,7 +10,11 @@ export function useScreen(
   const [awake, setAwake] = useState(false)
   const [error, setError] = useState(false)
   function toggle(p: Panel) {
-    change(p === panel || (p === 'Queue' && (panel === 'Requests' || panel === 'Playlist')) ? null : p)
+    change(
+      p === panel || (p === 'Queue' && ['Requests', 'Playlist', 'Favourites'].includes(panel ?? ''))
+        ? null
+        : p
+    )
   }
   function fullscreen() {
     change(null)

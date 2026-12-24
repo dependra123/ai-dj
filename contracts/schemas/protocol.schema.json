@@ -2,6 +2,93 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Protocol",
   "$defs": {
+    "RatingState": {
+      "type": "object",
+      "properties": {
+        "mix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transition": {
+          "type": "string"
+        },
+        "from_title": {
+          "type": "string"
+        },
+        "to_title": {
+          "type": "string"
+        },
+        "rating": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "up",
+                "down"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "saved": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mix",
+        "transition",
+        "from_title",
+        "to_title",
+        "rating",
+        "saved",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "RateBody": {
+      "type": "object",
+      "properties": {
+        "mix": {
+          "type": "string"
+        },
+        "rating": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "undo"
+          ]
+        }
+      },
+      "required": [
+        "mix",
+        "rating"
+      ],
+      "additionalProperties": false
+    },
+    "NameBody": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
     "DeckState": {
       "type": "object",
       "description": "position_s is where the deck is at engine_ms. Extrapolate with rate while playing.",

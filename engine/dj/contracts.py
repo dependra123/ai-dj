@@ -164,6 +164,34 @@ class FxRender(BaseModel):
     semitones: float
 
 
+class RatingState(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    mix: str | None
+    transition: str
+    from_title: str
+    to_title: str
+    rating: Literal['up', 'down'] | None
+    saved: bool
+    message: str
+
+
+class RateBody(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    mix: str
+    rating: Literal['up', 'down', 'undo']
+
+
+class NameBody(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: str
+
+
 class LockBody(BaseModel):
     model_config = ConfigDict(
         extra='forbid',

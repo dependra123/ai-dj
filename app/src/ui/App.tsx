@@ -10,6 +10,7 @@ import { usePoll } from './hooks'
 import { Library, useLibrary } from './Library'
 import { NowPlaying, useCountdown } from './NowPlaying'
 import { decksEmpty, useSession } from './session'
+import { RateBar, useFavourites } from './Favourites'
 import { accents } from './palette'
 import { usePlaylist } from './Playlist'
 import { useScreen } from './screen'
@@ -29,6 +30,7 @@ export function App({ client = engineClient() }: { client?: EngineClient }) {
   const [panel, change] = useState<Panel | null>(null)
   const settings = usePreferences()
   const session = useSession(client, online)
+  const favourites = useFavourites(client, online)
   const state = session.state
   const items = session.before === queue && state ? state.queue : queue
   const transport = useTransport(client, state, session.commanded)
@@ -119,6 +121,7 @@ export function App({ client = engineClient() }: { client?: EngineClient }) {
               library={library}
               playlist={playlist}
               settings={settings}
+              favourites={favourites}
             />
           )}
           <Controls
@@ -129,6 +132,7 @@ export function App({ client = engineClient() }: { client?: EngineClient }) {
             full={screen.full}
             fullscreen={screen.fullscreen}
             count={items.length}
+            rate={<RateBar model={favourites} />}
           />
         </div>
       </div>

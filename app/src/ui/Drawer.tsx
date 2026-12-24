@@ -6,9 +6,10 @@ import { time, useAction, useLoad } from './hooks'
 import { Library, type useLibrary } from './Library'
 import { Playlist, PlaylistForm, type usePlaylist } from './Playlist'
 import { Media } from './Media'
+import { Favourites, type FavouritesModel } from './Favourites'
 import { qualities, type usePreferences } from './settings'
 
-const tabs = ['Queue', 'Requests', 'Playlist'] as const
+const tabs = ['Queue', 'Requests', 'Playlist', 'Favourites'] as const
 const searchLimit = 150
 export type Panel = (typeof tabs)[number] | 'Decision log' | 'Settings'
 
@@ -146,7 +147,8 @@ export function Drawer({
   decisions,
   library,
   playlist,
-  settings
+  settings,
+  favourites
 }: {
   panel: Panel
   change: (p: Panel | null) => void
@@ -156,6 +158,7 @@ export function Drawer({
   library: ReturnType<typeof useLibrary>
   playlist: ReturnType<typeof usePlaylist>
   settings: ReturnType<typeof usePreferences>
+  favourites: FavouritesModel
 }) {
   const { online } = library
   return (
@@ -199,6 +202,7 @@ export function Drawer({
           </>
         )}
         {panel === 'Playlist' && <Playlist model={playlist} />}
+        {panel === 'Favourites' && <Favourites model={favourites} />}
         {panel === 'Decision log' && (
           <>
             {!decisions.length && <p>No mix decisions yet.</p>}

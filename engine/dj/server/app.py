@@ -50,6 +50,7 @@ from dj.server import catalog, guard
 from dj.server.book import RequestDesk
 from dj.server.hub import MAX_QUEUED, Client, Hub
 from dj.server.lan import LanListener, create_lan_app
+from dj.server.ratings import register as register_ratings
 
 log = logging.getLogger("dj.server")
 
@@ -191,7 +192,6 @@ def create_app(
     hub = Hub()
     desk = RequestDesk()
     events = Events(engine, hub, desk)
-    engine.subscribe(events.publish)
 
     def token_ok(given: str) -> bool:
         return secrets.compare_digest(given.encode(), token.encode())
@@ -201,6 +201,8 @@ def create_app(
     app.state.desk = desk
     app.state.events = events
     writes = app.state.mutations = guard.Mutations()
+    app.state.ratings = register_ratings(app, engine, writes.track)  # the control API only, not phones
+    engine.subscribe(events.publish)  # update the current rating before announcing a transition
 
     @app.middleware("http")
     async def require_token(request: Request, call_next: Next) -> Response:

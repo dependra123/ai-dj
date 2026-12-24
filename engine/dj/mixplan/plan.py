@@ -25,6 +25,7 @@ from typing import Any
 
 from dj.analysis.voices import pin
 from dj.brain import music
+from dj.brain.ratings import Thumbs
 from dj.config import Config
 from dj.contracts import Analysis, MixRecipe, Track
 from dj.engine import points
@@ -238,7 +239,11 @@ def _plan_pair(
             log.exception("%s from %s to %s, attempt %d", name, from_id, to_id, errors + 1)
     analysis = cached_analysis(shelf.config, from_id)
     soonest = music.mix_in_point(analysis) + MIN_PLAY_S - LEAD_S if analysis else 0.0
-    kept, dropped = keep([scored(mix, soonest) for one in tried for mix in one.passed], ratings)
+    thumbs = Thumbs.load(shelf.config.db_path)
+    passed = [scored(mix, soonest) for one in tried for mix in one.passed]
+    # A thumbs down also holds for the same mix under a new id.
+    passed = [recipe for recipe in passed if not thumbs.blocks(recipe)]
+    kept, dropped = keep(passed, [*ratings, *thumbs.ratings()])
     if before and not redone and before.kept == kept and before.dropped == dropped:
         return before, 0
     seconds = round(time.perf_counter() - begun, 1) if redone else before.seconds if before else 0.0

@@ -87,6 +87,8 @@ const nextUp = () => ({
 
 function changeSong(reason) {
   index = (index + 1) % songs.length
+  mixNumber += 1
+  rated = null
   liveDeck = otherDeck(liveDeck)
   songStart = engineMs()
   send(nowPlaying())
@@ -162,11 +164,48 @@ const libraryInfo = () => ({ path: state.library, status: 'ok', audio_files: 3, 
 const byId = (id) => songs.find((s) => s.track.id === id)
 const OK = { ok: true }
 
+// Thumbs and favourites: enough for the panel. Any mix after the first song change can be rated.
+let rated = null
+let mixNumber = 0
+let favourites = []
+const ratingState = () => ({
+  mix: mixNumber ? `mock-${mixNumber}` : null,
+  transition: mixNumber ? 'bass_swap' : '',
+  from_title: mixNumber ? songs[(index + songs.length - 1) % songs.length].track.title : '',
+  to_title: mixNumber ? song().track.title : '',
+  rating: rated,
+  saved: rated === 'up',
+  message: mixNumber ? '' : 'Nothing to rate yet.'
+})
+function rate({ mix, rating }) {
+  if (mix !== `mock-${mixNumber}` || !['up', 'down', 'undo'].includes(rating)) return null
+  favourites = favourites.filter((f) => f.id !== mix)
+  rated = rating === 'undo' ? null : rating
+  if (rating === 'up')
+    favourites.unshift({
+      id: mix,
+      name: `${ratingState().from_title} into ${ratingState().to_title}`,
+      recipe: { transition: 'bass_swap' },
+      created_at: new Date().toISOString(),
+      problem: null
+    })
+  return ratingState()
+}
+function favouritePost(path, body) {
+  const [, root, id, action] = path.split('/')
+  const found = root === 'favourites' && favourites.find((f) => f.id === id)
+  if (!found) return undefined
+  if (action === 'rename' && typeof body.name === 'string') return ((found.name = body.name), OK)
+  if (action === 'delete') return ((favourites = favourites.filter((f) => f !== found)), OK)
+  return null
+}
+
 const isLevel = (v) => Number.isInteger(v) && v >= 0 && v <= 3
 const posts = {
   '/play': () => ((state.playing = true), OK),
   '/pause': () => ((state.playing = false), OK),
   '/skip': () => (changeSong('Skipped by you'), OK),
+  '/ratings': rate,
   '/lock': ({ locked }) => (typeof locked === 'boolean' ? ((state.locked = locked), OK) : null),
   '/chaos': ({ level }) => (isLevel(level) ? ((state.chaos = level), OK) : null),
   '/go-crazy': () => {
@@ -223,6 +262,8 @@ function get(url) {
       library_count: songs.length
     }
   if (url.pathname === '/library') return libraryInfo()
+  if (url.pathname === '/ratings') return ratingState()
+  if (url.pathname === '/favourites') return favourites
   if (url.pathname === '/tracks') {
     const q = (url.searchParams.get('q') ?? '').toLowerCase()
     return songs
@@ -250,10 +291,14 @@ const server = createServer(async (request, response) => {
   if (request.headers.authorization !== `Bearer ${args.token}`) return reply(401, { detail: 'bad token' })
   const url = new URL(request.url, 'http://127.0.0.1')
   if (request.method === 'GET') {
+    if (/^\/favourites\/[^/]+\/audio$/.test(url.pathname))
+      return reply(409, { detail: 'The mock engine has no recorded audio.' })
     const body = get(url)
     return body ? reply(200, body) : reply(404, { detail: 'not found' })
   }
-  const route = posts[url.pathname]
+  const route =
+    posts[url.pathname] ??
+    (url.pathname.startsWith('/favourites/') ? (b) => favouritePost(url.pathname, b) : undefined)
   if (request.method !== 'POST' || !route) return reply(404, { detail: 'not found' })
   let text = ''
   for await (const chunk of request) text += chunk

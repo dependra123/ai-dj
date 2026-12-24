@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import {
   ListMusic,
   Lock,
@@ -84,7 +84,8 @@ export function Controls({
   toggle,
   full,
   fullscreen,
-  count
+  count,
+  rate
 }: {
   model: ReturnType<typeof useTransport>
   reduced: boolean
@@ -93,11 +94,12 @@ export function Controls({
   full: boolean
   fullscreen: () => void
   count: number
+  rate?: ReactNode
 }) {
   const { client, command, disabled, state } = model
   const availability = { disabled, 'aria-disabled': disabled || model.action.busy }
   const playing = !!state?.playing
-  const queue = panel === 'Queue' || panel === 'Playlist' || panel === 'Requests'
+  const queue = ['Queue', 'Requests', 'Playlist', 'Favourites'].includes(panel ?? '')
   const play = playing ? 'Pause' : 'Play'
   return (
     <>
@@ -165,6 +167,7 @@ export function Controls({
             Go crazy
           </button>
         </div>
+        {rate}
         <div className="glass utilities">
           <button aria-expanded={panel === 'Decision log'} onClick={() => toggle('Decision log')}>
             <ScrollText />

@@ -1,0 +1,511 @@
+diff --git a/app/scripts/mock-engine.mjs b/app/scripts/mock-engine.mjs
+index 20d9863..3145964 100644
+--- a/app/scripts/mock-engine.mjs
++++ b/app/scripts/mock-engine.mjs
+@@ -87,6 +87,8 @@ const nextUp = () => ({
+ 
+ function changeSong(reason) {
+   index = (index + 1) % songs.length
++  mixNumber += 1
++  rated = null
+   liveDeck = otherDeck(liveDeck)
+   songStart = engineMs()
+   send(nowPlaying())
+@@ -162,11 +164,48 @@ const libraryInfo = () => ({ path: state.library, status: 'ok', audio_files: 3,
+ const byId = (id) => songs.find((s) => s.track.id === id)
+ const OK = { ok: true }
+ 
++// Thumbs and favourites: enough for the panel. Any mix after the first song change can be rated.
++let rated = null
++let mixNumber = 0
++let favourites = []
++const ratingState = () => ({
++  mix: mixNumber ? `mock-${mixNumber}` : null,
++  transition: mixNumber ? 'bass_swap' : '',
++  from_title: mixNumber ? songs[(index + songs.length - 1) % songs.length].track.title : '',
++  to_title: mixNumber ? song().track.title : '',
++  rating: rated,
++  saved: rated === 'up',
++  message: mixNumber ? '' : 'Nothing to rate yet.'
++})
++function rate({ mix, rating }) {
++  if (mix !== `mock-${mixNumber}` || !['up', 'down', 'undo'].includes(rating)) return null
++  favourites = favourites.filter((f) => f.id !== mix)
++  rated = rating === 'undo' ? null : rating
++  if (rating === 'up')
++    favourites.unshift({
++      id: mix,
++      name: `${ratingState().from_title} into ${ratingState().to_title}`,
++      recipe: { transition: 'bass_swap' },
++      created_at: new Date().toISOString(),
++      problem: null
++    })
++  return ratingState()
++}
++function favouritePost(path, body) {
++  const [, root, id, action] = path.split('/')
++  const found = root === 'favourites' && favourites.find((f) => f.id === id)
++  if (!found) return undefined
++  if (action === 'rename' && typeof body.name === 'string') return ((found.name = body.name), OK)
++  if (action === 'delete') return ((favourites = favourites.filter((f) => f !== found)), OK)
++  return null
++}
++
+ const isLevel = (v) => Number.isInteger(v) && v >= 0 && v <= 3
+ const posts = {
+   '/play': () => ((state.playing = true), OK),
+   '/pause': () => ((state.playing = false), OK),
+   '/skip': () => (changeSong('Skipped by you'), OK),
++  '/ratings': rate,
+   '/lock': ({ locked }) => (typeof locked === 'boolean' ? ((state.locked = locked), OK) : null),
+   '/chaos': ({ level }) => (isLevel(level) ? ((state.chaos = level), OK) : null),
+   '/go-crazy': () => {
+@@ -223,6 +262,8 @@ function get(url) {
+       library_count: songs.length
+     }
+   if (url.pathname === '/library') return libraryInfo()
++  if (url.pathname === '/ratings') return ratingState()
++  if (url.pathname === '/favourites') return favourites
+   if (url.pathname === '/tracks') {
+     const q = (url.searchParams.get('q') ?? '').toLowerCase()
+     return songs
+@@ -253,7 +294,9 @@ const server = createServer(async (request, response) => {
+     const body = get(url)
+     return body ? reply(200, body) : reply(404, { detail: 'not found' })
+   }
+-  const route = posts[url.pathname]
++  const route =
++    posts[url.pathname] ??
++    (url.pathname.startsWith('/favourites/') ? (b) => favouritePost(url.pathname, b) : undefined)
+   if (request.method !== 'POST' || !route) return reply(404, { detail: 'not found' })
+   let text = ''
+   for await (const chunk of request) text += chunk
+diff --git a/app/src/ui/App.tsx b/app/src/ui/App.tsx
+index 4ef9335..50c2230 100644
+--- a/app/src/ui/App.tsx
++++ b/app/src/ui/App.tsx
+@@ -10,6 +10,7 @@ import { usePoll } from './hooks'
+ import { Library, useLibrary } from './Library'
+ import { NowPlaying, useCountdown } from './NowPlaying'
+ import { decksEmpty, useSession } from './session'
++import { RateBar, useFavourites } from './Favourites'
+ import { accents } from './palette'
+ import { usePlaylist } from './Playlist'
+ import { useScreen } from './screen'
+@@ -29,6 +30,7 @@ export function App({ client = engineClient() }: { client?: EngineClient }) {
+   const [panel, change] = useState<Panel | null>(null)
+   const settings = usePreferences()
+   const session = useSession(client, online)
++  const favourites = useFavourites(client, online)
+   const state = session.state
+   const items = session.before === queue && state ? state.queue : queue
+   const transport = useTransport(client, state, session.commanded)
+@@ -119,6 +121,7 @@ export function App({ client = engineClient() }: { client?: EngineClient }) {
+               library={library}
+               playlist={playlist}
+               settings={settings}
++              favourites={favourites}
+             />
+           )}
+           <Controls
+@@ -129,6 +132,7 @@ export function App({ client = engineClient() }: { client?: EngineClient }) {
+             full={screen.full}
+             fullscreen={screen.fullscreen}
+             count={items.length}
++            rate={<RateBar model={favourites} />}
+           />
+         </div>
+       </div>
+diff --git a/app/src/ui/Controls.tsx b/app/src/ui/Controls.tsx
+index 20b7e5f..c89c930 100644
+--- a/app/src/ui/Controls.tsx
++++ b/app/src/ui/Controls.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useRef } from 'react'
++import { useEffect, useRef, type ReactNode } from 'react'
+ import {
+   ListMusic,
+   Lock,
+@@ -84,7 +84,8 @@ export function Controls({
+   toggle,
+   full,
+   fullscreen,
+-  count
++  count,
++  rate
+ }: {
+   model: ReturnType<typeof useTransport>
+   reduced: boolean
+@@ -93,11 +94,12 @@ export function Controls({
+   full: boolean
+   fullscreen: () => void
+   count: number
++  rate?: ReactNode
+ }) {
+   const { client, command, disabled, state } = model
+   const availability = { disabled, 'aria-disabled': disabled || model.action.busy }
+   const playing = !!state?.playing
+-  const queue = panel === 'Queue' || panel === 'Playlist' || panel === 'Requests'
++  const queue = ['Queue', 'Requests', 'Playlist', 'Favourites'].includes(panel ?? '')
+   const play = playing ? 'Pause' : 'Play'
+   return (
+     <>
+@@ -165,6 +167,7 @@ export function Controls({
+             Go crazy
+           </button>
+         </div>
++        {rate}
+         <div className="glass utilities">
+           <button aria-expanded={panel === 'Decision log'} onClick={() => toggle('Decision log')}>
+             <ScrollText />
+diff --git a/app/src/ui/Drawer.tsx b/app/src/ui/Drawer.tsx
+index ad8379d..343097b 100644
+--- a/app/src/ui/Drawer.tsx
++++ b/app/src/ui/Drawer.tsx
+@@ -6,9 +6,10 @@ import { time, useAction, useLoad } from './hooks'
+ import { Library, type useLibrary } from './Library'
+ import { Playlist, PlaylistForm, type usePlaylist } from './Playlist'
+ import { Media } from './Media'
++import { Favourites, type FavouritesModel } from './Favourites'
+ import { qualities, type usePreferences } from './settings'
+ 
+-const tabs = ['Queue', 'Requests', 'Playlist'] as const
++const tabs = ['Queue', 'Requests', 'Playlist', 'Favourites'] as const
+ const searchLimit = 150
+ export type Panel = (typeof tabs)[number] | 'Decision log' | 'Settings'
+ 
+@@ -146,7 +147,8 @@ export function Drawer({
+   decisions,
+   library,
+   playlist,
+-  settings
++  settings,
++  favourites
+ }: {
+   panel: Panel
+   change: (p: Panel | null) => void
+@@ -156,6 +158,7 @@ export function Drawer({
+   library: ReturnType<typeof useLibrary>
+   playlist: ReturnType<typeof usePlaylist>
+   settings: ReturnType<typeof usePreferences>
++  favourites: FavouritesModel
+ }) {
+   const { online } = library
+   return (
+@@ -199,6 +202,7 @@ export function Drawer({
+           </>
+         )}
+         {panel === 'Playlist' && <Playlist model={playlist} />}
++        {panel === 'Favourites' && <Favourites model={favourites} />}
+         {panel === 'Decision log' && (
+           <>
+             {!decisions.length && <p>No mix decisions yet.</p>}
+diff --git a/app/src/ui/screen.ts b/app/src/ui/screen.ts
+index b46b4c9..d81914b 100644
+--- a/app/src/ui/screen.ts
++++ b/app/src/ui/screen.ts
+@@ -10,7 +10,11 @@ export function useScreen(
+   const [awake, setAwake] = useState(false)
+   const [error, setError] = useState(false)
+   function toggle(p: Panel) {
+-    change(p === panel || (p === 'Queue' && (panel === 'Requests' || panel === 'Playlist')) ? null : p)
++    change(
++      p === panel || (p === 'Queue' && ['Requests', 'Playlist', 'Favourites'].includes(panel ?? ''))
++        ? null
++        : p
++    )
+   }
+   function fullscreen() {
+     change(null)
+diff --git a/engine/dj/brain/setbuilder.py b/engine/dj/brain/setbuilder.py
+index ec3af8f..373b06e 100644
+--- a/engine/dj/brain/setbuilder.py
++++ b/engine/dj/brain/setbuilder.py
+@@ -10,6 +10,7 @@ from dataclasses import dataclass
+ from dj.brain import music
+ from dj.brain.db import connect
+ from dj.brain.library import Library, Ranking
++from dj.brain.ratings import Thumbs, favourite_bonus
+ from dj.brain.text import song_key
+ from dj.contracts import Analysis, PlannedTransition, RequestItem, SetState, Track
+ 
+@@ -56,6 +57,7 @@ class SetBuilder:
+     def __init__(self, library: Library, playlist_id: str | None = None) -> None:
+         self.library = library
+         self.playlist_id = playlist_id
++        self._thumbs = Thumbs([], [])  # the last ones that could be read
+ 
+     def playlist_positions(self) -> dict[str, list[int]]:
+         """track id -> places in the playlist (the latest imported one unless told otherwise)."""
+@@ -176,6 +178,8 @@ class SetBuilder:
+         target, stage = energy_target(state.elapsed_s, state.target_length_s)
+         artists = {by_id[k].artist for k in [current_id, *recent_ids[:2]] if k and k in by_id}
+         rng = random.Random(f"{state.seed}:{current_id}:{len(recent_ids)}:{state.elapsed_s:.0f}")
++        self._thumbs = Thumbs.load_or(self.library.db_path, self._thumbs)
++        favoured = self._thumbs.favourite_pairs()
+ 
+         def score(track: Track) -> tuple[float, list[str]]:
+             parts = {"playlist": 0.0, "order": 0.0, "bpm": 0.5, "key": 0.5, "energy": 0.5}
+@@ -207,6 +211,10 @@ class SetBuilder:
+             total = sum(WEIGHTS[name] * value for name, value in parts.items())
+             if track.artist and track.artist in artists:  # spread one artist out
+                 total -= 0.1
++            # Only ranks the songs in the pool, so the no-repeat rules stand.
++            if bonus := favourite_bonus(current_id, track.id, favoured):
++                total += bonus
++                why.append("you have a favourite mix for this pair")
+             return total + rng.random() * 0.03, why
+ 
+         total, why, best = max(((*score(t), t) for t in pool), key=lambda s: s[0])
+diff --git a/engine/dj/engine/live.py b/engine/dj/engine/live.py
+index cb7b8b0..4b114a2 100644
+--- a/engine/dj/engine/live.py
++++ b/engine/dj/engine/live.py
+@@ -24,6 +24,7 @@ import numpy as np
+ 
+ from dj.analysis import lyrics
+ from dj.analysis.voices import pin
++from dj.brain import ratings
+ from dj.config import Config
+ from dj.contracts import (
+     Analysis,
+@@ -35,6 +36,7 @@ from dj.contracts import (
+     EngineEvent,
+     ErrorEvent,
+     FxEvent,
++    MixRecipe,
+     NextUpEvent,
+     NowPlayingEvent,
+     PlannedTransition,
+@@ -95,6 +97,7 @@ Subscriber = Callable[[EngineEvent], None]
+ OutputKind = Literal["wasapi", "silent", "null"]
+ 
+ RENDER_BLOCK = 1024
++BLOCKED_TRIES = 20  # spots with a thumbs down passed over before giving up
+ AHEAD_S = 2.0  # how far the ring is kept filled
+ PREFILL_S = 0.25  # needed before playback starts
+ TICK_S = 1 / 60
+@@ -184,6 +187,9 @@ class Engine:
+         self._output_error = ""
+         self._skew: float | None = None  # smoothed (time heard - frame / SR)
+         self._stems = StemStore(config)
++        self.on_mix: Callable[[ratings.LiveMix], None] | None = None  # told of every mix put on the timeline
++        self._thumbs = ratings.Thumbs([], [])  # the control thread's, read again for every line-up
++        self._carried = 0  # the old-drum carry of the last mixdown
+ 
+         self._subscribers: list[Subscriber] = []
+         self._outbox: queue.SimpleQueue[Any] = queue.SimpleQueue()  # events with no exact time
+@@ -1043,6 +1049,7 @@ class Engine:
+     ) -> None:  # fmt: skip
+         """relook: the clean mix is ready and stays. Only a trick that lands no later may take its place."""
+         safe = self._errors.get((on_air.song.id, song.id), 0) >= 2
++        self._thumbs = self._read_thumbs()
+         broken = self._broken.copy()
+         if safe:
+             broken = broken | {(name, on_air.song.id, song.id) for name in REGISTRY if name not in SAFE_MOVES}
+@@ -1062,6 +1069,15 @@ class Engine:
+         by_s = _lands_s(on_air, waiting) + 0.05 if relook and waiting else float("inf")
+ 
+         def settle(clean: bool) -> planner.Choice | str:
++            """What plan() gives, leaving out spots with a thumbs down."""
++            for _ in range(BLOCKED_TRIES):
++                found = plan_once(clean)
++                if isinstance(found, str) or not self._thumbs.blocks_context(found.name, found.ctx):
++                    return found
++                spent.add((found.name, round(found.ctx.out.cue_s, 2), round(found.ctx.in_.cue_s, 2)))
++            return "every spot tried for a mix here has a thumbs down"
++
++        def plan_once(clean: bool) -> planner.Choice | str:
+             out = {(name, on_air.song.id, song.id) for name in self._wild_moves()} if clean else set()
+             return planner.plan_transition(
+                 on_air.song, song, entered_s=self._entered_s, free_from_s=on_air.source / SR,
+@@ -1079,6 +1095,13 @@ class Engine:
+             with self._state:
+                 return stop.is_set() or self._dirty or self._on_air is not on_air
+ 
++        # Your favourite for this pair comes before anything planned now.
++        if (on_air.song.id, song.id) in self._thumbs.favourite_pairs() and not (
++            skip or locked or safe or force_wild
++        ):
++            if relook or self._place_favourite(on_air, waiting, item, song, plan, why, stop):
++                return
++
+         # Install a real backup for this pair before even asking for wild fits.
+         while not relook and not stale():
+             now = self._song_time(on_air)
+@@ -1165,6 +1188,34 @@ class Engine:
+                 return
+             broken.add((choice.name, on_air.song.id, song.id))
+ 
++    def _read_thumbs(self) -> ratings.Thumbs:
++        # The ratings must never stop the music, and a read error must not let a thumbed-down mix play.
++        return ratings.Thumbs.load_or(self.config.db_path, self._thumbs)
++
++    def _place_favourite(
++        self, on_air: Solo, waiting: _Next | None, item: _Item, song: Song, plan: PlannedTransition | None,
++        why: str, stop: threading.Event,
++    ) -> bool:  # fmt: skip
++        """True when there is nothing more to do: it is on the timeline, or this attempt is over."""
++        begun = time.perf_counter()
++        after = max(self._song_time(on_air) + 10, self._entered_s + points.MIN_PLAY_S)
++        try:
++            found = ratings.replay_favourite(self.config, on_air.song, song, self._stems, after)
++        except Exception:
++            log.exception("Replaying a favourite")
++            return False
++        if found is None:
++            return False
++        favourite, played = found
++        recipe = favourite.recipe
++        reason = f"your favourite, {favourite.name}"
++        choice = planner.Choice(recipe.transition, played.ctx, False, reason)
++        placed = self._place(
++            choice, on_air, waiting, item, song, plan, why, False, False, stop, settled=begun,
++            ready=played.made, recipe=recipe,
++        )  # fmt: skip
++        return placed is not False
++
+     def _paused(self) -> bool:
+         """No tricks are prepared during a pause. play() looks again."""
+         with self._state:
+@@ -1179,30 +1230,31 @@ class Engine:
+         self, choice: planner.Choice, on_air: Solo, waiting: _Next | None, item: _Item, song: Song,
+         plan: PlannedTransition | None, why: str, skip: bool, force_wild: bool, stop: threading.Event,
+         settled: float | None = None, faults: list[rules.Fault] | None = None, force: bool = False,
+-        by_s: float = float("inf"),
++        by_s: float = float("inf"), ready: Rendered | None = None, recipe: MixRecipe | None = None,
+     ) -> bool | None:  # fmt: skip
+         """True if installed, False to try another move, None to stop this attempt."""
+         begun = time.perf_counter() if settled is None else settled
+         wild = REGISTRY[choice.name].tier != "clean"
++        planned_in_s = choice.ctx.in_.cue_s  # before the drums are lined up
+         if skip and waiting and planner.lands_at(choice) > _lands_s(on_air, waiting) + 0.05:
+             with self._state:
+                 self._plan = None if self._plan is plan else self._plan
+             title = waiting.item.track.title
+             self._decide("skip", f"Kept the mix into {title}: a new one would leave later.")
+             return None
+-        if choice.synced:
++        if ready is None and choice.synced:  # a recipe's drums are lined up already
+             ctx, note = lock_drums(choice.ctx, on_air.song.audio, song.audio)
+             words = lyrics.voice_map(ctx.in_.track_id)
+             if wild or not points.cuts_vocal(ctx.in_.analysis, ctx.in_.cue_s, words=words):
+                 reason = f"{choice.reason}, {note}" if note else choice.reason
+                 choice = replace(choice, ctx=ctx, reason=reason)
+-        if wild and not (planner.fit(choice.name, choice.ctx) > 0):
++        if ready is None and wild and not (planner.fit(choice.name, choice.ctx) > 0):
+             self._decide("fallback", f"{choice.name} no longer fits. Keeping the clean mix for now.")
+             return False
+         with self._state:
+             if stop.is_set() or self._dirty or self._on_air is not on_air or (wild and self._paused()):
+                 return None
+-        made = self._mixdown(choice, on_air.song, song, faults, force)
++        made = ready if ready is not None else self._mixdown(choice, on_air.song, song, faults, force)
+         if made is None:
+             if wild:
+                 self._decide("fallback", f"{choice.name} failed. Keeping the clean mix for now.")
+@@ -1223,7 +1275,8 @@ class Engine:
+         planned = PlannedTransition(
+             from_id=on_air.song.id, to_id=song.id, transition=choice.name, out_at_s=choice.ctx.out.cue_s,
+             in_at_s=entry, bars=choice.ctx.bars, tier=blend.tier,
+-            stretch_ratio=choice.ctx.out.bpm / choice.ctx.in_bpm if choice.synced else 1.0,
++            stretch_ratio=recipe.stretch_ratio if recipe else
++            choice.ctx.out.bpm / choice.ctx.in_bpm if choice.synced else 1.0,
+             reason=f"{why}. {choice.reason}. Enters at {entry:.2f}s",
+         )  # fmt: skip
+         with self._state:
+@@ -1248,6 +1301,13 @@ class Engine:
+             self._next = _Next(blend, item, after, planned, forced=force_wild and wild)
+             if self._plan is plan:  # a newer one may have arrived while this was rendering
+                 self._plan = None
++        if self.on_mix:
++            try:
++                ctx = choice.ctx if ready is not None else replace(choice.ctx, carry=self._carried)
++                shown = replace(choice, ctx=ctx)
++                self.on_mix(ratings.LiveMix.of(shown, planned_in_s, on_air.song, song, made, recipe))
++            except Exception:
++                log.exception("Handing over the mix for rating")
+         self._schedule(self._next, art)
+         return True
+ 
+@@ -1263,6 +1323,7 @@ class Engine:
+                 if not fault or fault.carry <= ctx.carry:
+                     break
+                 ctx = replace(ctx, carry=fault.carry)  # the new song rests there, so the old drums stay on
++            self._carried = ctx.carry
+             if fault:
+                 if faults is not None:
+                     faults.append(fault)
+@@ -1322,10 +1383,13 @@ class Engine:
+         spots = look() if force or self._level else {}  # at 0 the dial says no anyway, so save the work
+         free = {n: c for n, c in spots.items() if n in moves and not self._cuts_vocal(n, c)}
+         free = {n: c for n, c in free.items() if by_s == float("inf") or planner.lands_at(c) <= by_s}
++        free = {n: c for n, c in free.items() if not self._thumbs.blocks_context(n, c.ctx)}
+         # The same trick a third time within ten changes only when nothing else fits.
+         often = Counter(self._moves[-9:])
+         free = {n: c for n, c in free.items() if often[n] < 2} or free
+-        fits = [WildCandidate(move=n, fit=c.fit) for n, c in free.items() if c.fit > 0]
++        fits = [
++            WildCandidate(move=n, fit=self._thumbs.nudged(n, c.fit)) for n, c in free.items() if c.fit > 0
++        ]
+         if self._chaos is None:
+             if not fits:
+                 self._decide("chaos", "Go crazy waits: no wild move has a good spot in this pair.")
+diff --git a/engine/dj/mixplan/plan.py b/engine/dj/mixplan/plan.py
+index 89775d3..1789156 100644
+--- a/engine/dj/mixplan/plan.py
++++ b/engine/dj/mixplan/plan.py
+@@ -22,6 +22,7 @@ from pathlib import Path
+ from typing import Any
+ 
+ from dj.brain import music
++from dj.brain.ratings import Thumbs
+ from dj.config import Config
+ from dj.contracts import Analysis, MixRecipe, Track
+ from dj.engine import points
+@@ -228,7 +229,11 @@ def _plan_pair(
+             log.exception("%s from %s to %s, attempt %d", name, from_id, to_id, errors + 1)
+     analysis = cached_analysis(shelf.config, from_id)
+     soonest = music.mix_in_point(analysis) + MIN_PLAY_S - LEAD_S if analysis else 0.0
+-    kept, dropped = keep([scored(mix, soonest) for one in tried for mix in one.passed], ratings)
++    thumbs = Thumbs.load(shelf.config.db_path)
++    passed = [scored(mix, soonest) for one in tried for mix in one.passed]
++    # A thumbs down also holds for the same mix under a new id.
++    passed = [recipe for recipe in passed if not thumbs.blocks(recipe)]
++    kept, dropped = keep(passed, [*ratings, *thumbs.ratings()])
+     if before and not redone and before.kept == kept and before.dropped == dropped:
+         return before, 0
+     seconds = round(time.perf_counter() - begun, 1) if redone else before.seconds if before else 0.0
+diff --git a/engine/dj/server/app.py b/engine/dj/server/app.py
+index 53057f5..647a2f9 100644
+--- a/engine/dj/server/app.py
++++ b/engine/dj/server/app.py
+@@ -50,6 +50,7 @@ from dj.server import catalog, guard
+ from dj.server.book import RequestDesk
+ from dj.server.hub import MAX_QUEUED, Client, Hub
+ from dj.server.lan import LanListener, create_lan_app
++from dj.server.ratings import register as register_ratings
+ 
+ log = logging.getLogger("dj.server")
+ 
+@@ -201,6 +202,7 @@ def create_app(
+     app.state.desk = desk
+     app.state.events = events
+     writes = app.state.mutations = guard.Mutations()
++    app.state.ratings = register_ratings(app, engine, writes.track)  # the control API only, not phones
+ 
+     @app.middleware("http")
+     async def require_token(request: Request, call_next: Next) -> Response:
+diff --git a/engine/tests/server/test_control.py b/engine/tests/server/test_control.py
+index f0174c2..87cd9fc 100644
+--- a/engine/tests/server/test_control.py
++++ b/engine/tests/server/test_control.py
+@@ -36,7 +36,7 @@ def test_every_route_rejects_a_bad_token(engine):
+     app = create_app(engine, "t")
+     client = TestClient(app)
+     paths = app.openapi()["paths"]  # every HTTP route, whether or not the schema is served
+-    assert sum(map(len, paths.values())) == 17
++    assert sum(map(len, paths.values())) == 23
+     for path, methods in paths.items():
+         for method in methods:
+             url = path.replace("{track_id}", ID)

@@ -15,7 +15,8 @@ from test_live import (  # noqa: F401 (rig and wild_move are fixtures)
 )
 
 import dj.engine.live as live
-from dj.contracts import WildDecision
+from dj.brain import ratings
+from dj.contracts import Favourite, WildDecision
 from dj.engine.dsp import SR
 from dj.engine.transitions import REGISTRY
 from dj.mixplan import best, recipe
@@ -46,15 +47,16 @@ def shelve(rig, monkeypatch):  # noqa: F811
     book = best.Book(engine.config)
     monkeypatch.setattr(best, "_book", book)
 
-    def plan(name, phrase=3, score=0.8):
+    def plan(name, phrase=3, score=0.8, *, publish=True):
         out_s = live.points.phrase_starts(a.analysis)[phrase]
         ctx = live.planner.context_for(a, b, out_s, FIRST, REGISTRY[name].min_bars, (frozenset(),) * 2, 1)
         choice = live.planner.Choice(name, ctx, False, f"Out at {out_s:.1f}s")
         settings = recipe.settings_of(choice, a, b, ctx.in_.cue_s, [])
         played = recipe.render(name, settings, a, b, engine._stems)
         one = recipe.to_recipe(choice, settings, played, {}).model_copy(update={"score": score})
-        mixes = *book._pairs.get((A, B), ()), best.Entry.of(one, one.model_dump_json().encode())
-        book._pairs = {(A, B): mixes}
+        if publish:
+            mixes = *book._pairs.get((A, B), ()), best.Entry.of(one, one.model_dump_json().encode())
+            book._pairs = {(A, B): mixes}
         return one
 
     return plan
@@ -536,3 +538,114 @@ def test_a_trick_the_brain_planned_is_no_exception_at_0(rig, wild_move):  # noqa
     engine.plan(brain(100, 120, out=58.1, move="test_wild"))
     engine._step(engine._stop)
     assert engine._next.blend.tier == "clean"
+
+
+@pytest.mark.parametrize(
+    "level, late, fault", [(0, False, False), (3, False, False), (0, True, False), (0, False, True)]
+)
+def test_resume_checks_a_clean_favourite_without_delaying_the_backup(
+    rig,  # noqa: F811
+    shelve,
+    monkeypatch,
+    level,
+    late,
+    fault,
+):
+    engine, _, _ = rig
+    engine.set_chaos(level)
+    backup = shelve("echo_out", 3 if late else 4)
+    one = shelve("echo_out", 4 if late else 3, publish=False)
+    saved = Favourite(id="f", name="Mine", recipe=one, created_at="today", problem=None)
+    thumbs = ratings.Thumbs([], [(saved, "key")])
+    monkeypatch.setattr(ratings.Thumbs, "load", staticmethod(lambda path: thumbs))
+    checked = []
+
+    def check(*args):
+        checked.append(recipe.audio_hash(args[4]))
+        return live.rules.Fault("a hole", 5) if fault else None
+
+    monkeypatch.setattr(engine, "_check_render", check)
+    engine.queue(A, "end")
+    engine.queue(B, "end")
+    engine.play()
+    engine._step(engine._stop)
+    engine.pause()
+    engine._step(engine._stop)
+    assert sound(engine) == backup.audio_hash
+    assert not checked
+    engine.play()
+    engine._step(engine._stop)
+    assert checked == ([] if late else [one.audio_hash])
+    assert sound(engine) == (backup if late or fault else one).audio_hash
+
+
+@pytest.mark.parametrize("level, down", [(0, False), (3, False), (3, True)])
+def test_favourite_only_upgrades_a_clean_backup(
+    rig,  # noqa: F811
+    shelve,
+    wild_move,  # noqa: F811
+    monkeypatch,
+    level,
+    down,
+):
+    engine, _, _ = rig
+    engine.set_chaos(level)
+    clean, trick = shelve("echo_out", 4), shelve("test_wild", 3)
+    saved = Favourite(id="f", name="Mine", recipe=trick, created_at="today", problem=None)
+    monkeypatch.setattr(engine, "_check_render", lambda *args: None)
+    votes = [ratings._Thumb("key", ratings.recipe_spot(trick), False, 1)] if down else []
+    thumbs = ratings.Thumbs(votes, [(saved, "key")])
+    monkeypatch.setattr(ratings.Thumbs, "load", staticmethod(lambda path: thumbs))
+    installed = []
+    engine.on_mix = installed.append
+    replay = live.mixplan.replay
+
+    backups = []
+
+    def checked(one, *args, **kwargs):
+        if one.id == trick.id:
+            backups.append(sound(engine))
+        return replay(one, *args, **kwargs)
+
+    monkeypatch.setattr(live.mixplan, "replay", checked)
+    step(engine)
+    expected = [clean, trick] if level and not down else [clean]
+    assert backups == ([clean.audio_hash] if level and not down else [])
+    assert [mix.recipe for mix in installed] == expected
+    assert sound(engine) == expected[-1].audio_hash
+    if len(expected) == 2:
+        assert "your favourite" in installed[-1].reason
+
+
+def test_down_skips_the_same_spot_in_plans_settle_and_roll(
+    rig,  # noqa: F811
+    shelve,
+    wild_move,  # noqa: F811
+    monkeypatch,
+):
+    engine, _, _ = rig
+    clean, trick = shelve("echo_out", 4), shelve("test_wild", 3)
+    a, b = (engine.tracks.songs[tid] for tid in (A, B))
+
+    def choice(one):
+        ratings.rate(engine.config.db_path, ratings.recipe_spot(one), False)
+        return live.planner.Choice(one.transition, recipe.context_of(one.settings, a, b), False, "blocked")
+
+    plain, wild = choice(clean), choice(trick)
+    calls = []
+
+    def blocked(*args, **kwargs):
+        calls.append(len(kwargs["spent"]))
+        return plain if not kwargs["spent"] else "no other spot"
+
+    monkeypatch.setattr(live.planner, "plan_transition", blocked)
+    installed = []
+    engine.on_mix = installed.append
+    step(engine)
+    assert calls == [0, 1]
+    assert not installed and engine._next is None
+    engine._chaos = Dial()
+    engine.set_chaos(3)
+    engine._roll(wild.ctx, lambda: {wild.name: wild}, False, live._Item(b.track), (frozenset(),) * 2, 1)
+    assert engine._chaos.asked
+    assert not any(c.move == wild.name for ask in engine._chaos.asked for c in ask.candidates)

@@ -254,6 +254,22 @@ export interface FxRender {
   stretch_ratio: number
   semitones: number
 }
+export interface RatingState {
+  mix: string | null
+  transition: string
+  from_title: string
+  to_title: string
+  rating: ('up' | 'down') | null
+  saved: boolean
+  message: string
+}
+export interface RateBody {
+  mix: string
+  rating: 'up' | 'down' | 'undo'
+}
+export interface NameBody {
+  name: string
+}
 /**
  * position_s is where the deck is at engine_ms. Extrapolate with rate while playing.
  */

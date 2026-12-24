@@ -36,7 +36,7 @@ def test_every_route_rejects_a_bad_token(engine):
     app = create_app(engine, "t")
     client = TestClient(app)
     paths = app.openapi()["paths"]  # every HTTP route, whether or not the schema is served
-    assert sum(map(len, paths.values())) == 17
+    assert sum(map(len, paths.values())) == 23
     for path, methods in paths.items():
         for method in methods:
             url = path.replace("{track_id}", ID)

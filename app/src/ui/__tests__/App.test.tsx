@@ -77,6 +77,10 @@ afterEach(() => {
 })
 
 function setup(online = true) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ mix: null, message: 'Nothing to rate yet.' }))
+  )
   const client = new EngineClient(1234, 'test')
   vi.spyOn(client, 'state').mockResolvedValue(state)
   vi.spyOn(client, 'library').mockResolvedValue(unset)

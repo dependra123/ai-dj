@@ -48,6 +48,9 @@ requests(id PK, track_id, requested_by, votes, hype, status, created_at)  # stat
 decisions(id PK, at, kind, from_track, to_track, transition, tier, reason_json)
 ```
 
+The ratings module in `brain/ratings.py` creates `ratings(id, at, mix_key, spot, up)` and
+`favourites(id, mix_key, name, recipe, files, created_at, broken)`.
+
 ## 3. Python module interfaces
 ```
 dj.analysis.analyze(path: Path, *, force=False) -> Analysis
@@ -106,6 +109,11 @@ Favourite { id, name, recipe: MixRecipe, created_at, problem? }
 ## 4. Wire protocol (engine <-> app)
 Control API on `127.0.0.1:<port>`, header `Authorization: Bearer <token>`. CORS must allow `http://localhost:*`, `http://127.0.0.1:*` and `null` (the packaged app loads from file://). POSTs that return nothing else return `{ok: true}`.
 ```
+GET  /ratings                 -> RatingState
+POST /ratings {mix, rating}   -> RatingState        # 409 once the next mix has started
+GET  /favourites              -> Favourite[]
+POST /favourites/{id}/rename {name}    POST /favourites/{id}/delete
+GET  /favourites/{id}/audio   -> audio/wav          # 409 with the reason when it can't be played
 GET  /state                    -> AppState {deck_a, deck_b, queue, chaos, locked, playing, library_count}
 GET  /library                  -> LibraryInfo
 POST /library {path}           -> LibraryInfo               # saves and rescans when status is ok or empty

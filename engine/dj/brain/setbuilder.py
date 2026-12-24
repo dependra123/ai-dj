@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from dj.brain import music
 from dj.brain.db import connect
 from dj.brain.library import Library, Ranking
+from dj.brain.ratings import Thumbs, favourite_bonus
 from dj.brain.text import song_key
 from dj.contracts import Analysis, PlannedTransition, RequestItem, SetState, Track
 
@@ -56,6 +57,7 @@ class SetBuilder:
     def __init__(self, library: Library, playlist_id: str | None = None) -> None:
         self.library = library
         self.playlist_id = playlist_id
+        self._thumbs = Thumbs([], [])  # the last ones that could be read
 
     def playlist_positions(self) -> dict[str, list[int]]:
         """track id -> places in the playlist (the latest imported one unless told otherwise)."""
@@ -176,6 +178,8 @@ class SetBuilder:
         target, stage = energy_target(state.elapsed_s, state.target_length_s)
         artists = {by_id[k].artist for k in [current_id, *recent_ids[:2]] if k and k in by_id}
         rng = random.Random(f"{state.seed}:{current_id}:{len(recent_ids)}:{state.elapsed_s:.0f}")
+        self._thumbs = Thumbs.load_or(self.library.db_path, self._thumbs)
+        favoured = self._thumbs.favourite_pairs()
 
         def score(track: Track) -> tuple[float, list[str]]:
             parts = {"playlist": 0.0, "order": 0.0, "bpm": 0.5, "key": 0.5, "energy": 0.5}
@@ -207,6 +211,10 @@ class SetBuilder:
             total = sum(WEIGHTS[name] * value for name, value in parts.items())
             if track.artist and track.artist in artists:  # spread one artist out
                 total -= 0.1
+            # Only ranks the songs in the pool, so the no-repeat rules stand.
+            if bonus := favourite_bonus(current_id, track.id, favoured):
+                total += bonus
+                why.append("you have a favourite mix for this pair")
             return total + rng.random() * 0.03, why
 
         total, why, best = max(((*score(t), t) for t in pool), key=lambda s: s[0])

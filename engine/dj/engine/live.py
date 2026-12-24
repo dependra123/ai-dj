@@ -24,6 +24,7 @@ import numpy as np
 
 from dj import mixplan
 from dj.analysis.voices import pin
+from dj.brain import ratings
 from dj.config import Config
 from dj.contracts import (
     Analysis,
@@ -96,6 +97,7 @@ Subscriber = Callable[[EngineEvent], None]
 OutputKind = Literal["wasapi", "silent", "null"]
 
 RENDER_BLOCK = 1024
+BLOCKED_TRIES = 20
 AHEAD_S = 2.0  # how far the ring is kept filled
 PREFILL_S = 0.25  # needed before playback starts
 TICK_S = 1 / 60
@@ -198,6 +200,9 @@ class Engine:
         self._skew: float | None = None  # smoothed (time heard - frame / SR)
         self._stems = StemStore(config)
 
+        self.on_mix: Callable[[ratings.LiveMix], None] | None = None
+        self._thumbs = ratings.Thumbs([], [])
+        self._carried = 0
         self._subscribers: list[Subscriber] = []
         self._outbox: queue.SimpleQueue[Any] = queue.SimpleQueue()  # events with no exact time
         self._timed: list[tuple[int, int, object, Callable[[], Any]]] = []  # heap: frame, order, owner, make
@@ -297,11 +302,14 @@ class Engine:
             self._load_after = 0.0
             if self._held:  # a trick was dropped or asked for during the pause
                 self._held = False
-                if self._level or self._force_wild:  # at 0 the dial says no anyway
+                if self._level or self._force_wild:
                     if self._next is None:
                         self._dirty = self._redo = True
                     else:
                         self._relook = self._force_wild or self._next.blend.tier == "clean"
+                elif self._on_air and self._next and self._next.blend.tier == "clean":
+                    pair = self._on_air.song.id, self._next.item.track.id
+                    self._relook = pair in self._thumbs.favourite_pairs()
         self._wake.set()
 
     def pause(self) -> None:
@@ -1103,8 +1111,9 @@ class Engine:
         why: str, skip: bool, locked: bool, force_wild: bool, stop: threading.Event,
         relook: bool = False,
     ) -> None:  # fmt: skip
-        """relook: the clean mix is ready and stays. Only a trick that lands no later may take its place."""
+        """On a relook, only a favourite or trick landing no later may replace the clean mix."""
         safe = self._errors.get((on_air.song.id, song.id), 0) >= 2
+        self._thumbs = ratings.Thumbs.load_or(self.config.db_path, self._thumbs)
         broken = self._broken.copy()
         if safe:
             broken = broken | {(name, on_air.song.id, song.id) for name in REGISTRY if name not in SAFE_MOVES}
@@ -1128,6 +1137,14 @@ class Engine:
         picked: list[tuple[_Planned, str]] = []  # the one it picked, with its reason
 
         def settle(clean: bool) -> planner.Choice | str:
+            for _ in range(BLOCKED_TRIES):
+                found = plan_once(clean)
+                if isinstance(found, str) or not self._thumbs.blocks_context(found.name, found.ctx):
+                    return found
+                spent.add((found.name, round(found.ctx.out.cue_s, 2), round(found.ctx.in_.cue_s, 2)))
+            return "every spot tried for a mix here has a thumbs down"
+
+        def plan_once(clean: bool) -> planner.Choice | str:
             out = {(name, on_air.song.id, song.id) for name in self._wild_moves()} if clean else set()
             return planner.plan_transition(
                 on_air.song, song, entered_s=self._entered_s, free_from_s=on_air.source / SR,
@@ -1155,7 +1172,7 @@ class Engine:
             forced = force_wild and found.recipe.tier != "clean"
             return self._place(
                 replace(found.choice, reason=reason), on_air, waiting, item, song, plan, why, skip,
-                forced, stop, by_s=latest_s, ready=made,
+                forced, stop, by_s=latest_s, ready=made, recipe=found.recipe,
             )  # fmt: skip
 
         # A mix worked out ahead of time comes before a live one, as long as the song leaves on time.
@@ -1197,8 +1214,10 @@ class Engine:
             # On a skip a mix a minute away is no use either: 15 s count as much as a second of silence.
             best = min(flawed, key=lambda x: x[0] + skip * (x[2] - now) / 15, default=None)
             # Near the end of the song, one more look could cost the best mix there is.
-            hurry = best is not None and waiting is None and (
-                best[2] < now + HURRY_S + 2 * best[3] and song_ends - best[2] < 45
+            hurry = (
+                best is not None
+                and waiting is None
+                and (best[2] < now + HURRY_S + 2 * best[3] and song_ends - best[2] < 45)
             )
             plain = "no time to look further" if hurry else settle(True)
             keep = waiting is not None and waiting.item is item  # a sound mix into this song is ready
@@ -1266,12 +1285,78 @@ class Engine:
             waiting = self._next
             if waiting is None or waiting.item is not item:
                 return
-        if not (self._chaos or force_wild or (plan and plan.transition in self._wild_moves())):
-            return
         if self._paused():
             return
         # Like a live trick, a planned one may only keep the song past its limit if the clean mix does too.
         latest_s = min(by_s, max(limit_s, _lands_s(on_air, waiting) + 2 * bar_s))
+        # Only upgrade a ready backup. A relook may never push its landing back.
+        if not (locked or force_wild) and (on_air.song.id, song.id) in self._thumbs.favourite_pairs():
+            clean_by_s = min(limit_s, by_s)
+            after = max(
+                self._song_time(on_air) + PLANNED_PREP_S,
+                on_air.source / SR,
+                self._entered_s + points.MIN_PLAY_S,
+            )
+
+            def eligible(recipe: MixRecipe) -> bool:
+                name = recipe.transition
+                if stale() or self._paused() or self._thumbs.blocks(recipe):
+                    return False
+                if (name, on_air.song.id, song.id) in broken or recipe.id in self._unfit:
+                    return False
+                wild = REGISTRY[name].tier != "clean"
+                if wild:
+                    if not self._level or name == planner.last_trick(self._moves):
+                        return False
+                    if self._moves[-9:].count(name) >= 2:
+                        return False
+                elif planner.tired(name, self._moves):
+                    return False
+                preview = self._preview(recipe, on_air.song, song, latest_s if wild else clean_by_s)
+                return preview is not None and not preview.weak
+
+            try:
+                favourite = ratings.replay_favourite(
+                    self.config, on_air.song, song, self._stems, after, eligible=eligible
+                )
+            except Exception:
+                log.exception("Replaying a favourite")
+                favourite = None
+            if favourite and not stale() and not self._paused():
+                saved, played = favourite
+                recipe = saved.recipe
+                recipe_choice = planner.Choice(
+                    recipe.transition,
+                    played.ctx,
+                    recipe.settings["mix"]["synced"],
+                    f"your favourite, {saved.name}",
+                )
+                # A saved live mix may have been a last resort. Check it against today's rules.
+                fault = self._check_render(
+                    recipe_choice.name, played.ctx, on_air.song, song, played.made, played.outgoing
+                )
+                if (
+                    not fault
+                    and self._place(
+                        recipe_choice,
+                        on_air,
+                        waiting,
+                        item,
+                        song,
+                        plan,
+                        why,
+                        False,
+                        False,
+                        stop,
+                        by_s=clean_by_s if recipe.tier == "clean" else latest_s,
+                        ready=played.made,
+                        recipe=recipe,
+                    )
+                    is not False
+                ):
+                    return
+        if not (self._chaos or force_wild or (plan and plan.transition in self._wild_moves())):
+            return
         for _ in range(WILD_TRIES):  # one that breaks a rule once rendered makes room for the next
             begun = time.perf_counter()
             picked.clear()
@@ -1296,13 +1381,21 @@ class Engine:
     def _candidates(
         self, on_air: Solo, song: Song, prep_s: float, tried: set[str]
     ) -> mixplan.Candidates:  # fmt: skip
-        """The planned mixes there is still time for. A thumbs down keeps one out when it is planned."""
+        """Retry ranking with blocked ids excluded, even after a replan changes ids."""
         soonest = self._song_time(on_air) + max(PLANNED_PREP_S, prep_s)
-        return mixplan.candidates(
-            on_air.song.id, song.id, self._moves,
-            after_s=max(soonest, on_air.source / SR, self._entered_s + points.MIN_PLAY_S),
-            failed=self._unfit | tried,
-        )  # fmt: skip
+        down: set[str] = set()
+        while True:
+            found = mixplan.candidates(
+                on_air.song.id, song.id, self._moves,
+                after_s=max(soonest, on_air.source / SR, self._entered_s + points.MIN_PLAY_S),
+                failed=self._unfit | tried, down=down,
+            )  # fmt: skip
+            blocked = {r.id for r in (found.calm, *found.tricks) if r and self._thumbs.blocks(r)}
+            if not blocked:
+                return found
+            if blocked <= down:
+                return mixplan.Candidates(None, [])
+            down.update(blocked)
 
     def _tricks(self, on_air: Solo, song: Song, tried: set[str], latest_s: float) -> list[_Planned]:
         """The planned tricks that would work now, the best one of each move."""
@@ -1378,7 +1471,7 @@ class Engine:
         self, choice: planner.Choice, on_air: Solo, waiting: _Next | None, item: _Item, song: Song,
         plan: PlannedTransition | None, why: str, skip: bool, force_wild: bool, stop: threading.Event,
         settled: float | None = None, faults: list[rules.Fault] | None = None, force: bool = False,
-        by_s: float = float("inf"), ready: Rendered | None = None,
+        by_s: float = float("inf"), ready: Rendered | None = None, recipe: MixRecipe | None = None,
     ) -> bool | None:  # fmt: skip
         """True if installed, False to try another move, None to stop this attempt.
 
@@ -1386,6 +1479,7 @@ class Engine:
         """
         begun = time.perf_counter() if settled is None else settled
         wild = REGISTRY[choice.name].tier != "clean"
+        planned_in_s = recipe.settings["mix"]["planned_in_s"] if recipe else choice.ctx.in_.cue_s
         if skip and waiting and planner.lands_at(choice) > _lands_s(on_air, waiting) + 0.05:
             with self._state:
                 self._plan = None if self._plan is plan else self._plan
@@ -1398,6 +1492,8 @@ class Engine:
             if wild or not points.cuts_vocal(ctx.in_.analysis, ctx.in_.cue_s, words=words):
                 reason = f"{choice.reason}, {note}" if note else choice.reason
                 choice = replace(choice, ctx=ctx, reason=reason)
+        if self._thumbs.blocks_context(choice.name, choice.ctx):
+            return False
         if wild and ready is None and not (planner.fit(choice.name, choice.ctx) > 0):
             self._decide("fallback", f"{choice.name} no longer fits. Keeping the clean mix for now.")
             return False
@@ -1425,12 +1521,21 @@ class Engine:
         at = on_air.at + made.a_from - on_air.source
         blend = Blend(made, on_air.song, song, on_air.slot, at, choice.name, REGISTRY[choice.name].tier)
         # Everything that could raise comes before the install, or a mix would be on the timeline half known.
+        handover = None
+        if self.on_mix:
+            try:
+                ctx = choice.ctx if ready is not None else replace(choice.ctx, carry=self._carried)
+                shown = replace(choice, ctx=ctx)
+                handover = ratings.LiveMix.of(shown, planned_in_s, on_air.song, song, made, recipe)
+            except Exception:
+                log.exception("Preparing the mix for rating")
         art = self._art(item.track)
         entry = _entered_at(made, choice.ctx)
         planned = PlannedTransition(
             from_id=on_air.song.id, to_id=song.id, transition=choice.name, out_at_s=choice.ctx.out.cue_s,
             in_at_s=entry, bars=choice.ctx.bars, tier=blend.tier,
-            stretch_ratio=choice.ctx.out.bpm / choice.ctx.in_bpm if choice.synced else 1.0,
+            stretch_ratio=recipe.stretch_ratio if recipe else
+            choice.ctx.out.bpm / choice.ctx.in_bpm if choice.synced else 1.0,
             reason=f"{why}. {choice.reason}. Enters at {entry:.2f}s",
         )  # fmt: skip
         with self._state:
@@ -1459,6 +1564,11 @@ class Engine:
             self._next = _Next(blend, item, after, planned, force_wild and wild, art, clean)
             if self._plan is plan:  # a newer one may have arrived while this was rendering
                 self._plan = None
+            if handover and self.on_mix:
+                try:
+                    self.on_mix(handover)
+                except Exception:
+                    log.exception("Handing over the mix for rating")
             self._schedule(self._next)
         return True
 
@@ -1474,6 +1584,7 @@ class Engine:
                 if not fault or fault.carry <= ctx.carry:
                     break
                 ctx = replace(ctx, carry=fault.carry)  # the new song rests there, so the old drums stay on
+            self._carried = ctx.carry
             if fault:
                 if faults is not None:
                     faults.append(fault)
@@ -1497,10 +1608,17 @@ class Engine:
         plan = REGISTRY[name].render(ctx)
         outgoing: list[np.ndarray] = []
         made = mixdown(plan, ctx, old.audio, new.audio, self._stems, outgoing)
+        return made, self._check_render(name, ctx, old, new, made, outgoing[0])
+
+    @staticmethod
+    def _check_render(
+        name: str, ctx: TransitionContext, old: Song, new: Song, made: Rendered, outgoing: np.ndarray
+    ) -> rules.Fault | None:
+        plan = made.plan
         land = made.b_to / SR - (plan.tail_end - plan.land) * 60 / ctx.in_bpm
         if not points.room(new.duration_s, max(land, _entered_at(made, ctx)), made.b_to / SR):
-            return made, rules.Fault("too little music after the landing", 5)
-        return made, rules.veto(made, ctx, old.audio, new.audio, outgoing[0], name)
+            return rules.Fault("too little music after the landing", 5)
+        return rules.veto(made, ctx, old.audio, new.audio, outgoing, name)
 
     def _roll(
         self,
@@ -1527,7 +1645,7 @@ class Engine:
         if not moves or (self._chaos is None and not force):
             return None
         ready = {p.recipe.transition: p for p in planned if force or self._level}
-        ready = {n: p for n, p in ready.items() if n in moves}
+        ready = {n: p for n, p in ready.items() if n in moves and not self._thumbs.blocks(p.recipe)}
         # The same trick a third time within ten changes only when nothing else fits.
         often = Counter(self._moves[-9:])
         fresh = {n: p for n, p in ready.items() if often[n] < 2}
@@ -1537,13 +1655,14 @@ class Engine:
         spots = {n: c for n, c in spots.items() if n in moves}
         live = {n: c for n, c in spots.items() if not self._cuts_vocal(n, c)}
         live = {n: c for n, c in live.items() if by_s == float("inf") or planner.lands_at(c) <= by_s}
+        live = {n: c for n, c in live.items() if not self._thumbs.blocks_context(n, c.ctx)}
         new = {n: c for n, c in live.items() if often[n] < 2}
         measured = {n: c for n, c in new.items() if c.fit > 0 and not self._on_weak_end(c)} if fresh else {}
         ready = sound or ({} if measured else fresh) or ({} if new else ready)
         free = {n: p.choice.fit for n, p in ready.items()} or {
             n: c.fit for n, c in (measured or new or live).items()
         }
-        fits = [WildCandidate(move=n, fit=fit) for n, fit in free.items() if fit > 0]
+        fits = [WildCandidate(move=n, fit=self._thumbs.nudged(n, fit)) for n, fit in free.items() if fit > 0]
 
         def answer(move: str, reason: str) -> tuple[str, str] | None:
             if move not in ready or picked is None:

@@ -4,12 +4,15 @@ node_modules/
 __pycache__/
 *.pyc
 .pytest_cache/
+*.npy
+*.npz
 .mypy_cache/
 .ruff_cache/
 out/
 dist/
 *.tsbuildinfo
 *.log
+logs/
 .sandbox/
 
 # Music and any other audio. scripts/make_click.py makes the one test track.
@@ -26,6 +29,7 @@ test_audio/
 *.aac
 *.aiff
 *.wma
+stems/
 
 # Model weights
 /models/
@@ -35,6 +39,7 @@ test_audio/
 *.onnx
 *.gguf
 *.safetensors
+*.bin
 
 # Caches and local data
 cache/

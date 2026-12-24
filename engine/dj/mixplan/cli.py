@@ -62,7 +62,8 @@ def run(args: argparse.Namespace, ratings: Iterable[object] = ()) -> int:
         except KeyboardInterrupt:
             print("Stopped. Run it again to carry on.")
             return 130
-        print(f"{done.done} pairs planned in {done.seconds:.0f}s, {done.ready} were ready.")
+        print(f"{done.done} pairs planned in {done.seconds:.0f}s, {done.ready} were ready, "
+              f"{done.left} left over.")  # fmt: skip
         if done.done:
             each = done.work_s / done.done
             total = len(analyses) * (len(analyses) - 1)
@@ -73,6 +74,12 @@ def run(args: argparse.Namespace, ratings: Iterable[object] = ()) -> int:
 
     wanted = set(pairs)
     plans = [p for p in store.load_all(config) if (p.from_id, p.to_id) in wanted]
+    if args.report or args.verify or args.wav:
+        current = plan.current_plans(config, tracks, plans)
+        if len(current) < len(plans):
+            print(f"{len(plans) - len(current)} of {len(plans)} plans are out of date and skipped. "
+                  "Run it without options to make them again.")  # fmt: skip
+        plans = current
     if args.verify:
         return _verify(config, tracks, plans, args.workers)
     if args.wav:
@@ -199,6 +206,9 @@ def _again(job: tuple[Config, dict[str, Track], list[MixRecipe]]) -> list[tuple[
 
 def _verify(config: Config, tracks: list[Track], plans: list[PairPlan], workers: int) -> int:
     recipes = [recipe for plan in plans for recipe in plan.kept]
+    if not recipes:
+        print("Nothing was verified: there are no up-to-date mixes to play again.", file=sys.stderr)
+        return 1
     shelf = {track.id: track for track in tracks}
     parts = [recipes[i * len(recipes) // workers : (i + 1) * len(recipes) // workers] for i in range(workers)]
     context = multiprocessing.get_context("spawn")

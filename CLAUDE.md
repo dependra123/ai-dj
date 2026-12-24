@@ -17,8 +17,11 @@ Torch models run on CPU. GPU is for the visualizer (WebGL2) and, later, acestep.
 - Every transition starts on a phrase boundary (8 bars) and never cuts a vocal line.
 - Cache every analysis, stem and palette by track id (content hash). Never redo work.
 - `contracts/`, `pyproject.toml`, `package.json` and lockfiles belong to the lead. Jobs request changes in `docs/contract-requests/<job>.md`.
-- Each job edits only the paths it owns in `docs/OWNERSHIP.md`. Job routing (Claude subagent or Astra, and which model) is in `prompts/JOBS.md`; subagents are in `.claude/agents/`.
+- Each job edits only the paths it owns in `docs/OWNERSHIP.md`. Job routing (Claude subagent or Astra, and which model) is in `prompts/JOBS.md`, job instructions in `prompts/jobs/<letter>.md`; subagents are in `.claude/agents/`.
 - Ask me before installing anything not in `prompts/SETUP.md`. If a library won't install on Windows, stop and tell me instead of switching tools silently.
+- Long output goes to `logs/` (git-ignored); print a short summary.
+- Read only the section of a doc you need: Grep `^## ` first. Rules for sound are in `docs/MIX-FEEDBACK.md`, its history in `docs/MIX-LOG.md`.
+- Start a fresh agent after two rounds of follow-ups; give it the findings, not the history.
 - One phase at a time. Read `docs/PLAN.md` for phases and "done when".
 
 ## Layout
@@ -43,7 +46,7 @@ app/scripts/mock-engine.mjs   replays contract fixtures so UI work needs no Pyth
 npm run dev                  # app + real engine
 npm run dev:mock             # app + mock engine
 npm run codegen              # contracts -> TS + pydantic
-pwsh scripts/check.ps1       # lint, typecheck, tests, codegen drift, banned-code scan
+pwsh scripts/check.ps1       # lint, typecheck, tests, codegen drift, banned-code scan; full output in logs/check/
 uv run python -m dj analyze <file>
 uv run python -m dj blend <a> <b> --out mix.wav
 uv run python -m dj match-playlist <playlist-url-or-id>

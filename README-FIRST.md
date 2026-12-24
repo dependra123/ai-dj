@@ -6,7 +6,7 @@ Unzip this into an empty folder, e.g. `C:\dev\ai-dj`. It is the starter for the 
 1. Open the folder in Claude Code and switch to Opus (`/model opus`). Plan mode on. Paste `prompts/SETUP.md`. Approve each install it lists.
 2. Copy 20 rap songs you own into `test_audio\`. SETUP asks where your full library is.
 3. Paste `prompts/BUILD.md`. It scaffolds the repo, freezes the contracts, builds a mock engine and makes one git worktree per job.
-4. It prints the Astra jobs (C, D, F in wave 1). Open one Astra agent per job on the folder it names and paste that block from `prompts/JOBS.md`. Tell Claude Code "Astra started".
+4. It prints the Astra jobs (C, D, F in wave 1). Open one Astra agent per job on the folder it names and paste its file from `prompts/jobs/`. Tell Claude Code "Astra started".
 5. Claude Code then launches its own jobs in parallel as subagents (A, B, E, G in wave 1).
 6. Paste `prompts/AI-SETUP.md`. Claude Code downloads, installs and tests Stable Audio 3 and ACE-Step in the background. It stops once for your part: a free Hugging Face account, accepting the Stable Audio 3 and Gemma license terms on their pages, and pasting your token into `hf auth login` in the terminal (never in chat). Approve its download list (about 12 to 15 GB).
 7. When an Astra job finishes, tell Claude Code "merge job X". Claude jobs merge themselves after review. Every merge goes through the gate in `prompts/QA.md`.
@@ -16,16 +16,16 @@ Unzip this into an empty folder, e.g. `C:\dev\ai-dj`. It is the starter for the 
 | Agent | Model | Jobs |
 |---|---|---|
 | Claude Code main session (lead) | Opus | Scaffold, contracts, Electron main, dispatch, merges |
-| `dj-engine-dev` subagent | Opus | B live engine, H wild moves |
-| `dj-viz-dev` subagent | Opus | G visualizer |
-| `dj-reviewer` subagent | Opus | Reviews every branch before merge |
+| `dj-engine-dev` subagent | Opus | Live engine (B, H) and hard bugs |
+| `dj-viz-dev` subagent | Sonnet | G visualizer |
+| `dj-reviewer` subagent | Sonnet, Opus for live engine code | Reviews every branch before merge |
 | `dj-builder` subagent | Sonnet | A analysis, E server, I viz events, L effects bank, K packaging, review fixes |
 | `dj-runner` subagent | Haiku | Checks, tests, log summaries, fixtures, gate reports |
 | Astra agents | Astra's strongest | C brain, D cover art, F UI shell, J AI layer |
 
 Subagent files live in `.claude/agents/`; Claude Code picks them up from the repo. Full routing and reasons are at the top of `prompts/JOBS.md`.
 
-Opus burns through usage limits fastest. If you hit limits, move G to `dj-builder` before B; B is the one that most needs Opus.
+Opus burns through usage limits fastest. B is the one that most needs Opus.
 
 ## Stack (why)
 - **Electron + Vite + React + TypeScript + Three.js.** On Windows, Electron's Chromium renders WebGL2 through ANGLE on Direct3D 11, which is the most reliable GPU path for an AMD card; no Rust toolchain needed (Tauri would add one for little gain here, and still renders through WebView2/Chromium).

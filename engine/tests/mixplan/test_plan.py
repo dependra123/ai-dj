@@ -98,6 +98,23 @@ def test_a_recipe_refuses_other_songs_and_levels(made):
         recipe.replay(one, replace(old, gain=old.gain * 1.1), new, shelf.stems)
 
 
+@pytest.mark.parametrize("which", ["old", "new"])
+@pytest.mark.parametrize("ms", [40, 200])
+def test_a_moved_beat_grid_refuses_replay(made, which, ms):
+    """The recipe has its own beats and tempos, so its sound would still match, on the old grid."""
+    from dj.engine.grid import Grid
+    from dj.engine.tracks import shifted
+
+    shelf, found = made
+    for one in found.kept:
+        songs = {"old": shelf.song(one.from_id), "new": shelf.song(one.to_id)}
+        assert recipe.replay(one, *songs.values(), shelf.stems)
+        analysis = shifted(songs[which].analysis, ms / 1000, 0)
+        songs[which] = replace(songs[which], analysis=analysis, grid=Grid.of(analysis))
+        with pytest.raises(recipe.DoesNotFit, match="phrase start"):
+            recipe.replay(one, *songs.values(), shelf.stems)
+
+
 def test_the_live_mixer_plays_the_same_samples(made):
     """A replayed recipe on the live timeline against the offline render of it."""
     from dj.engine.dsp import LOOKAHEAD
@@ -231,6 +248,66 @@ store.save(config, pair)
     assert store.load(config, *pair) == previous
     assert plan.run(config, tracks, [pair], workers=1).ready == 1
     assert not list(store.folder(config).glob("pairs/*.tmp"))
+
+
+@pytest.fixture
+def crew(tmp_path, monkeypatch):
+    """Share out pairs a, b, c... to workers that die on some: -> (report, what was said, attempts)."""
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(Path(__file__).parent)  # new processes get the same path
+    from crew import fragile
+
+    monkeypatch.setattr(plan, "_work", fragile)
+
+    def share(names, dies, workers=1, raises=""):
+        log = tmp_path / "attempts"
+        log.write_text("")
+        monkeypatch.setenv("CREW_LOG", str(log))
+        monkeypatch.setenv("CREW_DIES", json.dumps(dies))
+        monkeypatch.setenv("CREW_RAISES", raises)
+        tracks = {name: SimpleNamespace(title=name.upper()) for name in [*names, "z"]}
+        shelf = SimpleNamespace(config=None, tracks=tracks, hashes={})
+        report, said = plan.Report(pairs=len(names)), []
+        plan._share_out(shelf, [(name, "z") for name in names], workers, [], report, said.append)
+        return report, said, log.read_text().split()
+
+    return share
+
+
+def test_a_dead_worker_is_replaced_and_its_pair_tried_again_last(crew):
+    report, said, attempts = crew("abc", {"a": 1})
+    assert attempts == ["a", "b", "c", "a"]
+    assert (report.done, report.left, report.problems) == (3, 0, [])
+    assert "A into Z: its worker died (exit code 3)" in said[0]
+
+
+def test_a_pair_that_kills_two_workers_is_put_aside(crew):
+    report, _, attempts = crew("abc", {"a": 99}, workers=2)
+    assert attempts.count("a") == 2 and sorted(set(attempts)) == ["a", "b", "c"]
+    assert (report.done, report.left) == (2, 1)
+    assert len(report.problems) == 1 and "Put aside" in report.problems[0]
+
+
+def test_workers_are_not_replaced_for_ever_and_what_is_left_is_said(crew):
+    names = "abcdefghij"
+    report, said, attempts = crew(names, dict.fromkeys(names, 99))
+    assert len(attempts) == plan.MAX_HIRES + 1  # the first worker and its replacements
+    assert report.done == 0 and report.left == len(names)
+    assert said[-1] == report.problems[-1] == "No worker left for 10 pairs. Run it again to carry on."
+
+
+def test_left_counts_pairs_that_failed_or_could_not_be_read(shelf, world, crew, monkeypatch):
+    report, _, _ = crew("abc", {}, raises="b")
+    assert (report.done, report.left) == (2, 1) and "b broke" in report.problems[0]
+
+    a, b, c = (one.song.id for one in world.singers)
+    monkeypatch.setattr(plan, "moves", lambda: [])
+    plan_pair(shelf, a, b)
+    real = Shelf.measured
+    monkeypatch.setattr(Shelf, "measured", lambda self, tid: None if tid == c else real(self, tid))
+    report = plan.run(shelf.config, list(shelf.tracks.values()), [(a, b), (a, c)], workers=1)
+    assert (report.ready, report.done, report.left) == (1, 0, 1)
 
 
 def test_a_lost_drive_is_not_a_verdict(shelf, world, monkeypatch):
@@ -532,23 +609,29 @@ def held_open():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows file locks")
-@pytest.mark.parametrize("which", ["song", "stem", "analysis"])
+@pytest.mark.parametrize("which", ["song", "stem", "stem never measured", "analysis"])
 def test_a_locked_file_leaves_out_that_song_only(snapshot, shelf, world, monkeypatch, held_open, which):
     monkeypatch.setattr(plan, "moves", lambda: ["echo_out"])
     a, b, c = (one.song.id for one in world.singers)
     others, _ = plan_pair(shelf, b, a)
     kept = {(a, b): snapshot.kept, (b, a): others.kept}
+
+    def held():
+        return {pair: best._book.current(*pair) for pair in best._book._pairs}
+
     assert others.kept
     best.refresh()
-    assert best._book._pairs == kept
+    assert held() == kept
     cache = shelf.config.track_cache(c)
-    path = {"song": Path(shelf.tracks[c].path), "stem": cache / "stems/drums.flac",
-            "analysis": cache / "analysis.json"}[which]  # fmt: skip
+    if which == "stem never measured":
+        (cache / "stems/levels.json").unlink(missing_ok=True)
+    path = {"song": Path(shelf.tracks[c].path), "analysis": cache / "analysis.json"}.get(
+        which, cache / "stems/drums.flac")  # fmt: skip
     monkeypatch.setattr(best, "_hashes", {})
     monkeypatch.setattr(best, "_book", None)  # or a refresh that failed would leave the right answer in place
     held_open(path)
     best.refresh()
-    assert best._book._pairs == kept  # the locked song is in neither pair
+    assert held() == kept  # the locked song is in neither pair
     said = []
     tracks = list(shelf.tracks.values())
     report = plan.run(shelf.config, tracks, [(a, c), (b, a)], workers=1, say=said.append)
@@ -634,6 +717,54 @@ def test_each_song_is_hashed_once_a_run_and_again_when_written_to(shelf, world, 
         assert read == [stem]
     finally:
         stem.write_bytes(original)
+
+
+def test_the_ready_check_measures_each_song_once(shelf, world, monkeypatch):
+    ids = [one.song.id for one in world.singers]
+    pairs = [(a, b) for a in ids for b in ids if a != b]
+    monkeypatch.setattr(plan, "moves", lambda: [])
+    for pair in pairs:
+        plan_pair(shelf, *pair)
+    seen, real = [], Shelf.measured
+    monkeypatch.setattr(Shelf, "measured", lambda self, tid: seen.append(tid) or real(self, tid))
+    assert plan.run(shelf.config, list(shelf.tracks.values()), pairs, workers=1).ready == len(pairs)
+    assert sorted(seen) == sorted(ids)
+
+
+def test_report_and_verify_skip_plans_that_are_out_of_date(shelf, world, monkeypatch, capsys):
+    import argparse
+
+    from dj.mixplan import cli
+
+    a, b, c = (one.song.id for one in world.singers)
+    monkeypatch.setattr(plan, "moves", lambda: ["last_line"])
+    monkeypatch.setattr(plan, "try_move", lambda name, key, *_: nothing(name, key))
+    for pair in ((a, b), (c, b)):
+        plan_pair(shelf, *pair)
+    verified, verify = [], cli._verify
+    monkeypatch.setattr(cli, "_verify", lambda config, tracks, plans, workers: verified.extend(plans) or 0)
+    path = shelf.config.track_cache(c) / "lyrics.json"
+    text = path.read_text(encoding="utf-8")
+    parser = argparse.ArgumentParser()
+    cli.add_arguments(parser)
+    try:
+        path.write_text(text.replace("synthetic", "SYNTHETIC"), encoding="utf-8")
+        assert cli.run(parser.parse_args(["--verify"])) == 0
+        assert [(p.from_id, p.to_id) for p in verified] == [(a, b)]
+        assert "1 of 2 plans are out of date" in capsys.readouterr().out
+        # With the other plan out of date too there is nothing left to verify, which is no success.
+        monkeypatch.setattr(cli, "_verify", verify)
+        with monkeypatch.context() as patch:
+            patch.setattr(plan, "current_plans", lambda *_: [])
+            assert cli.run(parser.parse_args(["--verify"])) == 1
+        said = capsys.readouterr()
+        assert "2 of 2 plans are out of date" in said.out and "Nothing was verified" in said.err
+        assert "0 of 0" not in said.out
+        cli.run(parser.parse_args(["--report"]))
+        said = capsys.readouterr().out
+        assert "1 of 2 plans are out of date" in said and "1 pairs planned" in said
+    finally:
+        path.write_text(text, encoding="utf-8")
 
 
 def test_changed_effects_leave_the_snapshot(shelf, world, jumper, monkeypatch, tmp_path):

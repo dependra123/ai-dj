@@ -84,3 +84,91 @@ def test_simulate_follows_the_dial_even_if_another_trick_scores_higher(monkeypat
     decision = WildDecision(go=True, move="reverse_swell", reason="test")
     monkeypatch.setattr(ChaosDial, "decide", lambda *_: decision)
     assert cli.simulate([pair], {}, 2, 3, 1) == [mixes[1]]
+
+
+@pytest.fixture
+def book(monkeypatch):
+    """Put recipes in the snapshot. candidates() may not touch the disk."""
+    real = best.candidates
+
+    def watched(*args, **more):
+        with monkeypatch.context() as patch:  # only here: pytest reads files itself to show a failure
+            patch.setattr("builtins.open", lambda *_, **__: touched.append("open"))
+            patch.setattr("os.stat", lambda *_, **__: touched.append("stat"))
+            found = real(*args, **more)
+        assert not touched
+        return found
+
+    touched = []
+    monkeypatch.setattr(best, "candidates", watched)
+
+    def fill(*recipes):
+        made = best.Book(None)
+        made._pairs[A, B] = tuple(best.Entry.of(r, r.model_dump_json().encode()) for r in recipes)
+        monkeypatch.setattr(best, "_book", made)
+
+    return fill
+
+
+CALM = recipe("echo_out", score=0.4), recipe("filter_fade", score=0.3)
+TRICKS = recipe("backspin", "spicy", 0.6), recipe("stutter", "spicy", 0.9), recipe("house_flip", "wild", 0.8)
+
+
+def test_candidates_are_the_calm_one_and_the_tricks_best_first(book):
+    book(*CALM, *TRICKS)
+    found = best.candidates(A, B, [])
+    assert found.calm == CALM[0]
+    assert names(found.tricks) == ["stutter", "house_flip", "backspin"]
+    # The move just played goes back a place.
+    assert names(best.candidates(A, B, ["stutter"]).tricks) == ["house_flip", "stutter", "backspin"]
+    assert best.candidates(B, A, []) == (None, [])
+
+
+def test_candidates_leave_out_down_failed_early_and_overplayed(book):
+    late = [r.model_copy(update={"settings": {"mix": {"leaves_s": 90.0, "entry_s": 0}}}) for r in TRICKS]
+    book(*CALM, *late)
+    found = best.candidates(A, B, [], failed={"echo_out", "stutter"}, down={"backspin"})
+    assert found.calm == CALM[1] and names(found.tricks) == ["house_flip"]
+    found = best.candidates(A, B, [], after_s=70)
+    assert found.calm is None and len(found.tricks) == 3
+    twice = ["stutter", "stutter", "bass_swap"]
+    assert "stutter" not in names(best.candidates(A, B, twice).tricks)
+    only = {"echo_out", "filter_fade", "backspin", "house_flip"}
+    assert names(best.candidates(A, B, twice, failed=only).tricks) == ["stutter"]  # nothing else is left
+
+
+def test_tricks_come_in_the_order_best_recipe_would_give_them(book):
+    book(*CALM, *TRICKS)
+    recent, gone, one_by_one = ["house_flip", "x", "stutter", "house_flip"], set(), []
+    while (one := best.best_recipe(A, B, 3, recent, down=gone)).tier != "clean":
+        one_by_one.append(one)
+        gone.add(one.id)
+    assert best.candidates(A, B, recent).tricks == one_by_one and len(one_by_one) == 2
+
+
+def test_candidates_never_raise(book, monkeypatch):
+    assert best.candidates(A, B, None) == (None, [])
+    book(*CALM)
+    assert best.candidates(A, B, None) == (None, [])
+    best._book._pairs[A, B] = (best.Entry("x", "echo_out", "clean", 1.0, 60.0, b"not a recipe"),)
+    assert best.candidates(A, B, []) == (None, [])
+
+
+def test_a_disabled_move_is_no_candidate(book):
+    from dj.engine.transitions.wild import enable
+
+    book(*CALM, *TRICKS)
+    try:
+        enable("stutter", False)
+        assert names(best.candidates(A, B, []).tricks) == ["house_flip", "backspin"]
+    finally:
+        enable("stutter")
+
+
+def test_the_snapshot_holds_few_objects(book):
+    """Every one of them is visited by each full garbage collection, with the interpreter held."""
+    import gc
+
+    book(*CALM)
+    entry = best._book._pairs[A, B][0]
+    assert not [x for x in gc.get_referents(entry) if gc.is_tracked(x) and not isinstance(x, type)]

@@ -14,22 +14,24 @@ import os
 import sys
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from multiprocessing.connection import wait
 from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any
 
+from dj.analysis.voices import pin
 from dj.brain import music
 from dj.config import Config
 from dj.contracts import Analysis, MixRecipe, Track
 from dj.engine import points
 from dj.engine.points import MIN_PLAY_S
-from dj.engine.tracks import Song, cached_analysis, load_song
+from dj.engine.tracks import Song, StemStore, cached_analysis, load_song
 from dj.mixplan import store, versions
 from dj.mixplan.checks import judge
-from dj.mixplan.generations import PlannerStems, pin
 from dj.mixplan.recipe import clips_current, render, settings_of, to_recipe
 from dj.mixplan.score import Rating, keep, quality
 from dj.mixplan.spots import exits, moves, spots
@@ -42,6 +44,8 @@ ENOUGH = 2  # mixes of one move that pass before it gets a rest
 FULL_ENOUGH_DB = -4.0  # one that opens at least this full is enough by itself
 LEAD_S = 5.0  # a mix touches the old song a few beats before its phrase start
 MAX_RETRIES = 3
+MAX_HIRES = 5  # new workers a run may start for ones that died
+MAX_DEATHS = 2  # workers a pair may take with it before it is left for another day
 SONGS_HELD = 3
 
 Said = Callable[[str], None]
@@ -58,7 +62,7 @@ class Shelf:
     hashes: versions.Hashes = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        self.stems = PlannerStems(self.config)
+        self.stems = StemStore(self.config)
         self.held: dict[str, dict[str, str]] = {}
         self.bank = self.config.fxbank_dir
         self.decoders: dict[str, tuple[str, str]] = {}  # id -> (audio hash, what reads it)
@@ -184,19 +188,25 @@ def scored(mix: Passed, soonest_s: float) -> MixRecipe:
     return mix.recipe.model_copy(update={"score": score, "reason": f"{why}. {mix.recipe.reason}"})
 
 
+Files = dict[str, dict[str, str] | None]  # id -> Shelf.measured
+
+
 def plan_pair(
-    shelf: Shelf, from_id: str, to_id: str, ratings: Sequence[Rating] = ()
+    shelf: Shelf, from_id: str, to_id: str, ratings: Sequence[Rating] = (), files: Files | None = None
 ) -> tuple[PairPlan | None, int]:
-    """(the pair's plan, moves worked out now). 0 means it was all there already. None: not measured yet."""
+    """(the pair's plan, moves worked out now). 0 means it was all there already. None: not measured yet.
+
+    files: what was measured a moment ago. Before saving, both songs are looked at again either way.
+    """
     with pin(from_id, to_id, config=shelf.config):
-        return _plan_pair(shelf, from_id, to_id, ratings)
+        return _plan_pair(shelf, from_id, to_id, ratings, files or {})
 
 
 def _plan_pair(
-    shelf: Shelf, from_id: str, to_id: str, ratings: Sequence[Rating]
+    shelf: Shelf, from_id: str, to_id: str, ratings: Sequence[Rating], files: Files
 ) -> tuple[PairPlan | None, int]:
     begun = time.perf_counter()
-    old, new = shelf.measured(from_id), shelf.measured(to_id)
+    old, new = (files[tid] if tid in files else shelf.measured(tid) for tid in (from_id, to_id))
     if old is None or new is None:
         return None, 0
     bank = versions.bank_version(shelf.bank)
@@ -301,16 +311,20 @@ class Report:
     work_s: float = 0.0  # added up over the workers
     problems: list[str] = field(default_factory=list)
 
+    @property
+    def left(self) -> int:
+        """Still without a plan of today: unreadable, failed, put aside, or no worker left to do them."""
+        return self.pairs - self.done - self.ready
 
-def up_to_date(shelf: Shelf, pair: tuple[str, str], ratings: Sequence[Rating]) -> bool:
-    """Nothing to do for this pair, or only its choice of three to settle again, which happens here."""
-    before = store.load(shelf.config, *pair)
-    if before is None or any(
+
+def is_current(shelf: Shelf, before: PairPlan, files: Files) -> bool:
+    """Would every move of this plan come out the same today? Looks only, and renders nothing."""
+    if any(
         mix.recipe.versions.get("mixplan") != versions.code(*versions.MIXPLAN)
         for trial in before.tried for mix in trial.passed
     ):
         return False
-    old, new = shelf.measured(pair[0]), shelf.measured(pair[1])
+    old, new = files.get(before.from_id), files.get(before.to_id)
     if old is None or new is None:
         return False
     keys = {t.move: t.key for t in before.tried if clips_current(t.clips, shelf.bank)}
@@ -320,13 +334,46 @@ def up_to_date(shelf: Shelf, pair: tuple[str, str], ratings: Sequence[Rating]) -
         right = versions.decoded(new, before.decoders[1])
     except (OSError, ValueError):
         return False
-    if keys != keys_for(left, right, versions.bank_version(shelf.bank)):
+    return keys == keys_for(left, right, versions.bank_version(shelf.bank))
+
+
+def up_to_date(
+    shelf: Shelf, pair: tuple[str, str], ratings: Sequence[Rating], files: Files | None = None
+) -> bool:
+    """Nothing to do for this pair, or only its choice of three to settle again, which happens here."""
+    before = store.load(shelf.config, *pair)
+    if before is None:
+        return False
+    if files is None:
+        files = measure(shelf, pair)
+    if not is_current(shelf, before, files):
         return False
     # The same files as then, so what read them then reads them now.
-    for tid, files, decoder in zip(pair, (old, new), before.decoders, strict=True):
-        shelf.decoders[tid] = files["audio"], decoder
-    plan_pair(shelf, pair[0], pair[1], ratings)
+    for tid, decoder in zip(pair, before.decoders, strict=True):
+        found = files[tid]
+        assert found is not None
+        shelf.decoders[tid] = found["audio"], decoder
+    plan_pair(shelf, pair[0], pair[1], ratings, files)
     return True
+
+
+def measure(shelf: Shelf, tids: Iterable[str]) -> Files:
+    """Every song once. None for one that is locked, gone or not measured yet."""
+    found: Files = {}
+    for tid in tids:
+        if tid not in found:
+            try:
+                found[tid] = shelf.measured(tid) if tid in shelf.tracks else None
+            except (OSError, RuntimeError):  # soundfile's own error for a file it can't open is the second
+                found[tid] = None
+    return found
+
+
+def current_plans(config: Config, tracks: Iterable[Track], plans: Sequence[PairPlan]) -> list[PairPlan]:
+    """Without the ones whose songs, stems, effects or code have changed since."""
+    shelf = Shelf(config, {track.id: track for track in tracks})
+    files = measure(shelf, (tid for plan in plans for tid in (plan.from_id, plan.to_id)))
+    return [plan for plan in plans if is_current(shelf, plan, files)]
 
 
 def run(
@@ -343,19 +390,13 @@ def run(
     with track_lock(root, timeout=0.0):  # one planner at a time
         store.sweep(config)
         # Every song is hashed once here, and the workers start with what this found.
-        missing = set()
-        for tid in dict.fromkeys(t for pair in pairs for t in pair):
-            try:
-                if shelf.measured(tid) is None:
-                    missing.add(tid)
-            except OSError:
-                missing.add(tid)
+        files = measure(shelf, (tid for pair in pairs for tid in pair))
         left = []
         for pair in pairs:
-            if missing.intersection(pair):
+            if any(files[tid] is None for tid in pair):
                 report.problems.append(f"{pair}: unreadable or not measured yet")
                 say(report.problems[-1])
-            elif up_to_date(shelf, pair, ratings):
+            elif up_to_date(shelf, pair, ratings, files):
                 report.ready += 1
             else:
                 left.append(pair)
@@ -375,10 +416,19 @@ def _share_out(
     todo = list(reversed(left))
     crew: dict[Pipe, BaseProcess] = {}
     busy: dict[Pipe, tuple[str, str]] = {}
+    deaths: Counter[tuple[str, str]] = Counter()
+
+    def named(pair: tuple[str, str]) -> str:
+        return " into ".join(shelf.tracks[tid].title for tid in pair)
+
+    def trouble(text: str) -> None:
+        report.problems.append(text)
+        say(text)
 
     def give(pipe: Pipe, last: str | None = None) -> None:
         if not todo:
-            pipe.send(None)
+            with suppress(OSError):  # gone already, which is all this asks for
+                pipe.send(None)
             return
         others = {pair[0] for pipe_, pair in busy.items() if pipe_ is not pipe}
         near = range(len(todo) - 1, max(-1, len(todo) - 33), -1)
@@ -386,19 +436,43 @@ def _share_out(
         if at is None:
             at = next((i for i in near if todo[i][0] not in others), len(todo) - 1)
         busy[pipe] = todo.pop(at)
-        pipe.send(busy[pipe])
+        with suppress(OSError):  # a worker that died in between shows up as a closed pipe
+            pipe.send(busy[pipe])
+
+    def hire() -> None:
+        ours, theirs = context.Pipe()
+        worker = context.Process(
+            target=_work, args=(theirs, shelf.config, shelf.tracks, tuple(ratings), shelf.hashes),
+            daemon=True,
+        )
+        try:
+            worker.start()
+        except (OSError, MemoryError) as error:
+            ours.close()
+            say(f"No new worker: {type(error).__name__}: {error}")
+            return
+        finally:
+            theirs.close()
+        crew[ours] = worker
+        give(ours)
+
+    def bury(pipe: Pipe, pair: tuple[str, str]) -> None:
+        dead = crew.pop(pipe)
+        pipe.close()
+        dead.join(2)
+        deaths[pair] += 1
+        what = f"{named(pair)}: its worker died (exit code {dead.exitcode})"
+        if deaths[pair] >= MAX_DEATHS:
+            trouble(f"{what} {deaths[pair]} times. Put aside until the next run.")
+        else:
+            todo.insert(0, pair)  # once more, after everything else
+            say(f"{what}. It is tried again at the end.")
+        if todo and deaths.total() <= MAX_HIRES:
+            hire()
 
     try:
         for _ in range(min(workers, len(left))):
-            ours, theirs = context.Pipe()
-            worker = context.Process(
-                target=_work, args=(theirs, shelf.config, shelf.tracks, tuple(ratings), shelf.hashes),
-                daemon=True,
-            )
-            worker.start()
-            theirs.close()
-            crew[ours] = worker
-            give(ours)
+            hire()
         while busy:
             free: list[Pipe] = list(wait(list(busy)))
             for pipe in free:
@@ -406,17 +480,18 @@ def _share_out(
                 try:
                     _, seconds, kept, _, problem = pipe.recv()
                 except (EOFError, OSError):
-                    report.problems.append(f"{pair[0]} to {pair[1]}: its worker died")
+                    bury(pipe, pair)
                     continue
-                names = " into ".join(shelf.tracks[tid].title for tid in pair)
                 if problem or seconds is None:
-                    report.problems.append(f"{names}: {problem or 'not measured yet'}")
-                    say(report.problems[-1])
+                    trouble(f"{named(pair)}: {problem or 'not measured yet'}")
                 else:
                     report.done += 1
                     report.work_s += seconds
-                    say(f"[{report.ready + report.done}/{report.pairs}] {names}: {kept} kept, {seconds:.0f}s")
+                    say(f"[{report.ready + report.done}/{report.pairs}] {named(pair)}: {kept} kept, "
+                        f"{seconds:.0f}s")  # fmt: skip
                 give(pipe, pair[0])
+        if todo:
+            trouble(f"No worker left for {len(todo)} pairs. Run it again to carry on.")
     finally:
         for pipe, hired in crew.items():
             pipe.close()

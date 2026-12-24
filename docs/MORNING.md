@@ -13,17 +13,20 @@
 - **Sample 10:** you said most changes are fine and the weak ones were the ones listed. The quiet spots at 0:30 and 1:04 were gaps left between the clips when the sample was put together, not the app.
 - **Sample 11** is on your phone: the app mixing by itself for 9 minutes with no gaps, with the weak changes replaced.
 - **Blank window fixed:** the first `npm run dev` after an update could stay empty.
+- **Better voices are in the app:** merged after a clean review and all 8 checks. Your old files stay as they are. The model's licence is unclear, so it stays off GitHub and out of the installer. Your 32 songs still have to be switched over (see below).
+- **Pre-planned mixes** are merged too, but the live app doesn't use them yet.
+- **Sample 15** (7 of the new songs, joined from planned mixes, 13 minutes, plus a 3:20 version with only the transitions) and **sample 16** (hand-made and wild, 2:41; listen to the one called "fixed") are on your phone.
 
-## Still going (Dec 23, about 18:00)
-- **Your mix with the new songs:** 10 of the 29 are being split into vocals and beats, 3 are done. Then it is recorded, checked and sent to your phone.
-- **Pre-planned mixes: merged into main** after a clean review and all 8 checks, but the live app doesn't use them yet. On the same 40 song pairs it keeps 100 mixes (90 before), 39 pairs have a calm option (19 before), and all 100 play back identically. Next: a few fixes, connect it to the app, then plan all pairs. For all 61 songs that takes about 15 hours, so it runs over a few nights and starts after the new voices are in.
-- **Better voices:** connected on their own branch. Three reviews found real problems in the check that catches broken voices; the last one is being fixed. Your old files stay as they are. The model's licence is unclear, so it stays off GitHub and out of the installer.
-- **Rack City leaving too late:** fixed on a branch, but almost every clean mix became an echo, so that is being changed before it goes in.
-- **29 more songs (AI DJ set 2):** all measured for speed, key and phrases. 17 have their better voice. The rest of the splitting follows after your mix, then they move into `test_audio`, as you asked.
-- Then: favourites, AI bridges, installer
+## Still going (Dec 23, about 18:55)
+- **29 more songs (AI DJ set 2):** all measured, 19 split with word timings, 17 with their better voice. When all are done they move into `test_audio`, as you asked.
+- **Live mixing on songs it hasn't met:** the app left them too late and used too few tricks (17 to 20 minutes for 10 songs, 1 to 3 tricks). An agent is fixing that, together with quiet builds, thin landings and too many echo-outs.
+- **Pre-planned mixes:** six small fixes are in review. Then they get connected to the app, and all pairs are planned. That takes about 15 hours for 61 songs, so it runs over a few nights.
+- **Switching your 32 songs to the better voices** starts when the splitting is done, about 5 minutes a song.
+- **Less token use:** agents, docs and check scripts are leaner. Still to do when their jobs are done: `analyze`, `stems` and `plan-mixes` send the line per song or pair to `logs/`, and `docs/handoff/h.md` shrinks to 40 lines (the live mixing agent does that).
+- **Favourites** are being built. Then: AI bridges, installer
 
 ## Needs you
-1. Listen to sample 14 (sent at about 15:45: the songs of sample 11 with today's fixes, still the old voices). More than half the clean mixes now start the new song without its voice for a moment. Does that feel good? If you have time, also listen to sample 12 (hype, 8 minutes, the app on its newest code) and write down the times that sound off or go quiet. The dip at 4:00 was real and is fixed since.
+1. Listen to samples 15 and 16 and write down the times you like or don't like. Then sample 14 (sent at about 15:45: the songs of sample 11 with today's fixes, still the old voices). More than half the clean mixes now start the new song without its voice for a moment. Does that feel good? If you have time, also listen to sample 12 (hype, 8 minutes, the app on its newest code) and write down the times that sound off or go quiet. The dip at 4:00 was real and is fixed since.
 2. Open `out/fxbank.html` in your browser and say which effects sound bad.
 3. Try the phone request page on your phone, with the app open.
 4. Tap along to check the speed of Hello (131), 2 MUCH $ (134), So Easy (70), KEHLANI Remix (159.6) and Going Bad (86).
@@ -34,6 +37,9 @@
 9. When you add a new song, it gets the quick split by itself. The better voice needs your graphics card for about 3 minutes, and the app can't tell if you are gaming, so that part is off for now. Should the app do it by itself after 5 minutes without music, or do you want to start it yourself?
 10. Listen to Rack City from 2:50 to 3:08 in the new voices when they are in. From 2:56 to 3:02 the new voice is silent where the old split has something faint. No words were found there, so it is probably beat that the old split took for a voice.
 11. The planner's rules still refuse 4 of the 7 changes you liked in the samples (they still play live). Tell me if you would like more daring planned mixes.
+12. Favourites: should a favourite with a wild move still play at chaos 0? For now it does.
+13. Favourites: when you play one from the panel, the set pauses and stays paused. Should it start again by itself?
+14. Which new transitions from sample 16 do you want in the app? 0:49 one voice over a beat change, 1:21 beat juggle, 1:39 speed-up with a chopped word, 2:03 the next song's intro over the old kicks.
 
 ## Failed or not checked
 - This morning 14 of the 992 possible song pairs had no fully clean mix. With today's fixes it is 2, both out of Rack City.

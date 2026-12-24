@@ -38,15 +38,15 @@ You are the lead for this repo. Run this session on Opus (`/model opus`). You pl
 1. Create one worktree per wave 1 job, next to the repo:
    `git worktree add .worktrees\<letter> -b job/<letter>-<name> v0-scaffold` for A, B, C, D, E, F, G. Worktrees live inside the repo so Claude Code subagents can edit them without extra folder permissions.
 2. In each worktree copy `engine/.env` (it holds the library and test_audio paths; the audio itself stays out of git), then run `uv sync` and `npm install`. Hand this step to `dj-runner`.
-3. Print a table for me of the Astra jobs (C, D, F): job, worktree folder, the block of prompts/JOBS.md to paste. Wait for me to say "Astra started".
-4. Launch the Claude jobs in parallel as background subagents, per the routing table in prompts/JOBS.md: A and E with `dj-builder`, B with `dj-engine-dev`, G with `dj-viz-dev`. Give each its job block plus "your worktree is <absolute path>; cd there first; touch nothing outside it".
+3. Print a table for me of the Astra jobs (C, D, F): job, worktree folder, its file in prompts/jobs/ to paste. Wait for me to say "Astra started".
+4. Launch the Claude jobs in parallel as background subagents, per the routing table in prompts/JOBS.md: A and E with `dj-builder`, B with `dj-engine-dev`, G with `dj-viz-dev`. Tell each to read prompts/jobs/<letter>.md and prompts/jobs/every-job.md, plus "your worktree is <absolute path>; cd there first; touch nothing outside it".
 5. Tell me to paste prompts/AI-SETUP.md next if I haven't yet; it installs the AI sound generators in the background while wave 1 runs.
 6. While they run, stay available. Use `dj-runner` for anything mechanical I ask. Don't edit any path a running job owns.
 
 ## Step 3: merge loop (when a Claude subagent reports, or I say "merge job X" for an Astra job)
-1. `dj-runner`: check the branch diff only touches job X's paths (docs/OWNERSHIP.md), run `scripts/check.ps1` in its worktree, summarise.
-2. `dj-reviewer` on the branch. Blockers: Claude jobs go back to the same subagent with the review; Astra jobs get `docs/handoff/<x>-review.md` and you tell me to paste it into Astra.
-3. Clean review: merge into `main` (no squash), `dj-runner` reruns `check.ps1` and the job's gate in prompts/QA.md. You fix only integration glue (wiring, imports, CLI).
+1. `dj-runner`: pre-review check (owned paths, contract names, banned code).
+2. `dj-reviewer` on the branch, with `model: opus` for live engine, DSP and thread code. Blockers: Claude jobs go back to the same subagent with the review; Astra jobs get `docs/handoff/<x>-review.md` and you tell me to paste it into Astra.
+3. Clean review: bring `main` into the branch, `dj-runner` runs `scripts/check.ps1` there once. Green: merge into `main` (no squash), then the job's gate in prompts/QA.md. If `main` moved in code in between, check again. You fix only integration glue (wiring, imports, CLI).
 4. Process any `docs/contract-requests/*.md` yourself: accept or reject with a reason, regenerate types, bump fixture versions, tell running jobs (or me, for Astra) to rebase.
 5. After A and B merge, run gate 2 and render `out/blend_test.wav` for me to listen to. After all of wave 1, run gate 3.
 6. If an Astra job stalls or fails review twice, offer to reassign it to `dj-builder`.
@@ -56,7 +56,7 @@ You are the lead for this repo. Run this session on Opus (`/model opus`). You pl
 - Still wave 2, once H and L are merged: M mix planner, then N favourites. You wire `best_recipe` and favourites into the scheduler ahead of live wild moves.
 - Wave 3 (after gate 5): J on Astra (print its block for me), K with `dj-builder`. J must keep L's bank as the fallback when a bridge misses its deadline.
 - Between waves, use `dj-runner` for cleanups and `dj-builder` for small fixes. Never edit a path a running job owns.
-- Keep Opus for the lead, B, G, H and reviews. Don't put Haiku on feature code.
+- Keep Opus for the lead, the live engine (B, H), hard bugs, and reviews of live engine, DSP and thread code. Everything else runs on Sonnet, plain checks on Haiku. Don't put Haiku on feature code.
 
 ## Your standing rules
 - You own contracts and dependency files. Jobs never edit them.

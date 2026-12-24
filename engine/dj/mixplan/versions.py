@@ -16,9 +16,9 @@ from functools import cache
 from importlib.metadata import version as installed
 from pathlib import Path
 
+from dj.analysis.voices import generation
 from dj.config import Config
 from dj.files import os_path, track_id
-from dj.mixplan.generations import generation
 
 PACKAGE = Path(__file__).resolve().parents[1]
 # Everything between a plan and its samples, whichever move made the plan.
@@ -41,7 +41,7 @@ SONG_FILES = {
     "stems": (*(f"stems/{name}.flac" for name in STEMS), "stems/levels.json", "stems/chroma.json"),
     "lyrics": ("lyrics.json",),
 }
-MIXPLAN = ("mixplan/plan", "mixplan/spots", "mixplan/checks", "mixplan/recipe", "mixplan/generations")
+MIXPLAN = ("mixplan/plan", "mixplan/spots", "mixplan/checks", "mixplan/recipe")
 USES_BANK = ("tempo_jump",)
 
 

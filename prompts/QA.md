@@ -10,7 +10,7 @@ Every gate: `pwsh scripts/check.ps1` green first. Write the result to `docs/qa/g
 
 ## Per job (at merge)
 - Diff touches only owned paths. Handoff file exists and is honest about stubs.
-- The job's "done when" from prompts/JOBS.md, re-run by you, not taken from the handoff.
+- The job's "done when" from prompts/jobs/<letter>.md, re-run by you, not taken from the handoff.
 
 ## Gate 1: analysis (job A)
 - 20 test songs analysed; table of BPM, key, first downbeat. I spot-check 5 BPMs against a tap tempo.

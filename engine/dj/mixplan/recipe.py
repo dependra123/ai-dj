@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,14 +19,15 @@ from typing import Any
 
 import numpy as np
 
+from dj.analysis.voices import pin
 from dj.config import load_config
 from dj.contracts import MixRecipe
+from dj.engine import points
 from dj.engine.dsp import SR
 from dj.engine.mixdown import Rendered, StemLoader, mixdown
 from dj.engine.planner import Choice
 from dj.engine.tracks import Song, StemStore
 from dj.engine.transitions import REGISTRY, Side, TransitionContext
-from dj.mixplan.generations import PlannerStems, pin
 from dj.mixplan.versions import content
 
 GAIN_SLACK = 1e-6
@@ -142,17 +142,8 @@ def render(
     else:
         plan = move.render(ctx)
     outgoing: list[np.ndarray] = []
-    # ThreadPoolExecutor doesn't inherit the voice generation pin. Each simultaneous call
-    # needs its own copy. A caller-supplied loader may also lack StemStore's per-stem locks.
-    load: StemLoader
-    if isinstance(stems, StemStore):
-        held = copy_context()
-
-        def pinned(tid: str, name: str) -> np.ndarray:
-            return held.copy().run(stems, tid, name)
-
-        load = pinned
-    else:
+    load = stems
+    if not isinstance(stems, StemStore):  # mixdown asks from several threads at once
         sources = {
             (old.id if c.deck == "a" else new.id, c.source) for c in plan.clips if c.source != "mix"
         }
@@ -174,7 +165,12 @@ def replay(recipe: MixRecipe, old: Song, new: Song, stems: StemLoader, bank: Pat
     """
     if (old.id, new.id) != (recipe.from_id, recipe.to_id):
         raise DoesNotFit("the recipe is for two other songs")
-    config = stems.original if isinstance(stems, PlannerStems) else getattr(stems, "config", None)
+    # Its beats and tempos are numbers of their own, so a grid that was moved since would go unnoticed.
+    mix = recipe.settings.get("mix", {})
+    for song, key in ((old, "out_s"), (new, "planned_in_s")):
+        if mix.get(key) not in points.phrase_starts(song.analysis):
+            raise DoesNotFit(f"{key} is no phrase start of {song.id} any more")
+    config = getattr(stems, "config", None)
     try:
         if recipe.transition == "beat_repeat" and not REPEAT_FIELDS <= recipe.settings["move"].keys():
             raise DoesNotFit("obsolete beat repeat settings")

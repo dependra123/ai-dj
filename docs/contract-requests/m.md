@@ -16,14 +16,15 @@ The existing schema fits. Please update the settings description and wire up the
 2. Suggested `MixRecipe.settings` description is "move (what move.settings(ctx) returned), mix (both cues, tempos,
    bars, seed, exit_beat, carry, voice_beat, gains) and clips (bank request, clip id,
    source and fitted file hashes, hit and offset)". It says "Replayed as is" now.
-3. `docs/CONTRACTS.md`: `best_recipe(from_id, to_id, chaos, recent, *, after_s=0.0, down=())`, plus
+3. `docs/CONTRACTS.md`: `best_recipe(from_id, to_id, chaos, recent, *, after_s=0.0, down=())`,
+   `candidates(from_id, to_id, recent, *, after_s=0.0, down=(), failed=()) -> Candidates {calm, tricks}`, plus
    `warm()`, `refresh()` and `replay(recipe, old, new, stems) -> Replayed {ctx, made, outgoing}`.
    Session startup calls `warm()` on a worker. The library, analysis, effects and planner completion handlers
    call `refresh()` on a background worker before exposing updated selections. Refresh on library removal and
    on publication of new stems too. Queue affected pairs for replanning.
    Lookup only sees the last complete snapshot. Replay checks the audio hash before placement.
 4. Job N: give `cli.run(args, ratings)` a list of `dj.mixplan.Rating(recipe_id, transition, up)`, oldest first, and pass
-   the ids with a thumbs down to `best_recipe(down=...)` so one is never played again before the next planning run.
+   the ids with a thumbs down to `candidates(down=...)` so one is never played again before the next planning run.
 
 ## Engine (job H or B)
 1. A way to put an already rendered mix on the timeline. docs/handoff/m.md has the exact steps. `Engine._place` would take
@@ -54,6 +55,9 @@ The existing schema fits. Please update the settings description and wire up the
 | Praise The Lord into KEHLANI, beat_repeat | Old line cut at 86.66 s | Same |
 | Hello into 2 MUCH $, house_flip | Bass and voice leave together at beat 14.1 | Sinks 8 dB before drop |
 
-6. For live replay, the supplied engine stem store must honor Job V's pinned generation for both
-   `names` and decoding and invalidate cached arrays when it changes. Mixplan propagates the pin
-   to loader threads. Its offline shelf already redirects the store and evicts changed songs.
+6. Done by job V's merge: the engine's `StemStore` honours the pin, and its key has the publication in it.
+
+## Packaging (job K)
+`mixplan.versions.code` hashes source as a syntax tree. The packaged app has only compiled modules and hashes those
+instead, so the same code gives other versions there: plans made from source are out of date in the packaged app and
+the other way round. It would need the source hashes written into the build. Nothing is changed for this yet.

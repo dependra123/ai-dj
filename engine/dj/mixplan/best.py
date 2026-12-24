@@ -7,9 +7,10 @@ import math
 import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, PositiveFloat, PositiveInt
 
@@ -106,13 +107,37 @@ def _validate(
         raise ValueError("effects changed")
 
 
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """A recipe as the snapshot holds it: what choosing needs, and the rest as text.
+
+    Ten thousand parsed recipes are a quarter of a million small objects, and each full garbage collection
+    has to walk them all while every other thread waits.
+    """
+
+    id: str
+    transition: str
+    tier: str
+    score: float
+    leaves_s: float
+    text: bytes
+
+    @classmethod
+    def of(cls, recipe: MixRecipe, text: bytes = b"") -> Entry:
+        return cls(recipe.id, recipe.transition, recipe.tier, recipe.score,
+                   recipe.settings["mix"]["leaves_s"], text)  # fmt: skip
+
+    def recipe(self) -> MixRecipe:
+        return MixRecipe.model_validate_json(self.text)
+
+
 class Book:
     """Build away from playback. Readers see either the previous snapshot or the complete new one."""
 
     def __init__(self, config: Config, hashes: versions.Hashes | None = None) -> None:
         self.config = config
         self.hashes: versions.Hashes = {} if hashes is None else hashes
-        self._pairs: dict[tuple[str, str], list[MixRecipe]] = {}
+        self._pairs: dict[tuple[str, str], tuple[Entry, ...]] = {}
 
     def warm(self) -> None:
         self.refresh()
@@ -146,18 +171,48 @@ class Book:
                 raise ValueError(f"{tid} is missing or can't be read")
             return found
 
-        ready: dict[tuple[str, str], list[MixRecipe]] = {}
+        ready: dict[tuple[str, str], tuple[Entry, ...]] = {}
         for pair, recipe in store.kept_recipes(self.config):
             try:
                 _validate(recipe, pair, song, phrases, bank, index)
             except Exception as error:
                 log.warning("Skipping recipe %r (%s)", recipe.id, str(error).partition("\n")[0])
             else:
-                ready.setdefault(pair, []).append(recipe)
+                ready[pair] = *ready.get(pair, ()), Entry.of(recipe, recipe.model_dump_json().encode())
         self._pairs = ready
 
     def current(self, from_id: str, to_id: str) -> list[MixRecipe]:
-        return self._pairs.get((from_id, to_id), [])
+        return [entry.recipe() for entry in self._pairs.get((from_id, to_id), ())]
+
+    def playable(self, from_id: str, to_id: str) -> list[Entry]:
+        """Only the moves that are switched on right now."""
+        return [
+            entry for entry in self._pairs.get((from_id, to_id), ())
+            if entry.transition in REGISTRY and getattr(REGISTRY[entry.transition], "enabled", True)
+        ]
+
+
+def _ranked(
+    entries: Sequence[Entry], chaos: int, recent: Sequence[str], after_s: float, down: Collection[str]
+) -> list[Entry]:
+    """Best first. A move that has had its turns is left out while another one fits."""
+    options = [
+        entry for entry in entries
+        if (chaos > 0 or entry.tier == "clean") and entry.id not in down and entry.leaves_s >= after_s
+    ]
+    if not options:
+        return []
+    often = Counter(recent[-LOOK_BACK:])
+    # When every move has had its turns, the one heard least comes round first.
+    least = max(MOST - 1, min(often[entry.transition] for entry in options))
+
+    def worth(entry: Entry) -> tuple[bool, float, str]:
+        score = entry.score - 0.1 * often[entry.transition]
+        if recent and recent[-1] == entry.transition:
+            score -= 0.2
+        return chaos > 0 and entry.tier != "clean", score, entry.id
+
+    return sorted((e for e in options if often[e.transition] <= least), key=worth, reverse=True)
 
 
 def choose(
@@ -165,25 +220,8 @@ def choose(
     down: Collection[str] = (),
 ) -> MixRecipe | None:  # fmt: skip
     """The best of a pair's recipes for this moment. The arguments are best_recipe's."""
-    options = [
-        recipe for recipe in recipes
-        if (chaos > 0 or recipe.tier == "clean") and recipe.id not in down
-        and recipe.settings["mix"]["leaves_s"] >= after_s
-    ]  # fmt: skip
-    if not options:
-        return None
-    often = Counter(recent[-LOOK_BACK:])
-    # When every move has had its turns, the one heard least comes round first.
-    least = max(MOST - 1, min(often[recipe.transition] for recipe in options))
-    options = [recipe for recipe in options if often[recipe.transition] <= least]
-
-    def worth(recipe: MixRecipe) -> tuple[bool, float, str]:
-        score = recipe.score - 0.1 * often[recipe.transition]
-        if recent and recent[-1] == recipe.transition:
-            score -= 0.2
-        return chaos > 0 and recipe.tier != "clean", score, recipe.id
-
-    return max(options, key=worth)
+    ranked = _ranked([Entry.of(recipe) for recipe in recipes], chaos, recent, after_s, down)
+    return next((recipe for recipe in recipes if recipe.id == ranked[0].id), None) if ranked else None
 
 
 _book: Book | None = None
@@ -241,11 +279,35 @@ def best_recipe(
     if book is None:
         return None
     try:
-        options = [
-            r for r in book.current(from_id, to_id)
-            if r.transition in REGISTRY and getattr(REGISTRY[r.transition], "enabled", True)
-        ]
-        chosen = choose(options, chaos, recent, after_s, down)
-        return chosen.model_copy(deep=True) if chosen else None
+        ranked = _ranked(book.playable(from_id, to_id), chaos, recent, after_s, down)
+        return ranked[0].recipe() if ranked else None
     except Exception:
         return None
+
+
+class Candidates(NamedTuple):
+    calm: MixRecipe | None  # the backup, to line up first
+    tricks: list[MixRecipe]  # best first
+
+
+def candidates(
+    from_id: str, to_id: str, recent: Sequence[str], *, after_s: float = 0.0, down: Collection[str] = (),
+    failed: Collection[str] = (),
+) -> Candidates:  # fmt: skip
+    """The ready mixes for a pair, for an engine that lines up a calm one and then looks for a trick.
+
+    The other arguments are best_recipe's. A trick that has had its turns is left out while another trick or
+    the calm mix fits, so the tricks are what best_recipe would give one after another with chaos on.
+    failed: ids of recipes that couldn't be replayed. Ask again with a longer list for the next calm one.
+    Answers from memory and never raises. Nothing ready is Candidates(None, []).
+    """
+    book = _book
+    if book is None:
+        return Candidates(None, [])
+    try:
+        entries = [e for e in book.playable(from_id, to_id) if e.id not in failed]
+        calm = _ranked(entries, 0, recent, after_s, down)
+        tricks = [e for e in _ranked(entries, 1, recent, after_s, down) if e.tier != "clean"]
+        return Candidates(calm[0].recipe() if calm else None, [e.recipe() for e in tricks])
+    except Exception:
+        return Candidates(None, [])

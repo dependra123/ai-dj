@@ -403,3 +403,49 @@ if __name__ == "__main__":
     assert _running(child)
     parent.kill()
     wait_for(lambda: not _running(child), 10)
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_the_voices_thread_never_starts_a_worker_in_tests(monkeypatch, tmp_path, installed):
+    from dj.analysis import voices
+
+    python = tmp_path / "python.exe"
+    if installed:
+        python.write_bytes(b"")
+    monkeypatch.setenv("DJ_SEPARATOR_PYTHON", str(python))
+    monkeypatch.setattr(voices, "_supervise", lambda *args: pytest.fail("a worker was started"))
+    made = Session(engine=QuietEngine(), prepare=lambda folder: Worker(), poll_s=0.03)
+    made._voices()  # returns at once, or the test would hang here
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_the_voices_thread_runs_only_with_a_separator_and_no_music(monkeypatch, tmp_path, installed):
+    from dj.analysis import voices
+
+    python = tmp_path / "python.exe"
+    if installed:
+        python.write_bytes(b"")
+    monkeypatch.setenv("DJ_SEPARATOR_PYTHON", str(python))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")
+    engine = QuietEngine()
+    made = Session(engine=engine, prepare=lambda folder: Worker(), poll_s=0.03)
+    idle = []
+
+    def supervise(is_idle, stop, card_in, quick_only):
+        idle.append(is_idle())
+        stop.set()
+
+    monkeypatch.setattr(voices, "_supervise", supervise)
+    made._voices()
+    assert idle == ([True] if installed else [])
+
+
+def test_the_separator_settings_come_from_the_env_file_too(monkeypatch, tmp_path):
+    for name in ("DJ_SEPARATOR_PYTHON", "DJ_VOICES_CARD_WAIT_S"):
+        monkeypatch.delenv(name, raising=False)
+    assert load_config().separator_python is None and load_config().voices_card_wait_s is None
+    python = tmp_path / "py.exe"
+    (tmp_path / "test.env").write_text(f"DJ_SEPARATOR_PYTHON={python}\nDJ_VOICES_CARD_WAIT_S=12\n")
+    assert load_config().separator_python == python and load_config().voices_card_wait_s == "12"
+    monkeypatch.setenv("DJ_VOICES_CARD_WAIT_S", "7")
+    assert load_config().voices_card_wait_s == "7"

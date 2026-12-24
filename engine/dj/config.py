@@ -17,6 +17,8 @@ class Config:
     data_dir: Path
     out_dir: Path
     sa3_python: Path | None = None  # the Stable Audio 3 environment, if not tools/sa3/.venv
+    separator_python: Path | None = None  # the voice separator's, if not <data>/separator/venv-dml
+    voices_card_wait_s: str | None = None  # quiet seconds before the card is used; unset: never
 
     @property
     def db_path(self) -> Path:
@@ -71,6 +73,7 @@ def load_config() -> Config:
     def setting(name: str) -> Path | None:
         return to_path(os.environ.get(name) or file_values.get(name, ""))
 
+    wait = "DJ_VOICES_CARD_WAIT_S"
     local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     return Config(
         library=setting("DJ_LIBRARY"),
@@ -78,6 +81,8 @@ def load_config() -> Config:
         data_dir=setting("DJ_DATA_DIR") or local / "ai-dj",
         out_dir=REPO_DIR / "out",
         sa3_python=setting("DJ_SA3_PYTHON"),
+        separator_python=setting("DJ_SEPARATOR_PYTHON"),
+        voices_card_wait_s=os.environ.get(wait) or file_values.get(wait),
     )
 
 

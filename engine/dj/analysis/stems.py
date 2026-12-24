@@ -26,6 +26,7 @@ from uuid import uuid4
 
 import numpy as np
 
+from dj.analysis.voices import generation, pin
 from dj.config import load_config
 from dj.contracts import Stems
 from dj.files import iter_audio_files, os_path, track_id
@@ -40,6 +41,11 @@ WORKERS, THREADS = 2, 6  # songs at once, and torch threads for each
 
 
 def stems_folder(tid: str) -> Path:
+    return generation(tid) / "stems"
+
+
+def _quick_folder(tid: str) -> Path:
+    """Where the plain Demucs split goes, whether or not a better one has replaced it for reading."""
     return load_config().track_cache(tid) / "stems"
 
 
@@ -50,9 +56,10 @@ def stems_ready(tid: str) -> bool:
 
 def load_stems(tid: str) -> Stems:
     """Paths of the finished stems, all None until the song has been split."""
-    if not stems_ready(tid):
-        return Stems(track_id=tid, drums=None, bass=None, vocals=None, other=None)
-    return Stems(track_id=tid, **{name: str(stems_folder(tid) / f"{name}.flac") for name in NAMES})
+    with pin(tid):
+        if not stems_ready(tid):
+            return Stems(track_id=tid, drums=None, bass=None, vocals=None, other=None)
+        return Stems(track_id=tid, **{name: str(stems_folder(tid) / f"{name}.flac") for name in NAMES})
 
 
 @contextmanager
@@ -98,6 +105,11 @@ else:
 
 
 def stem_levels(tid: str) -> dict[str, list[int]]:
+    with pin(tid):
+        return _stem_levels(tid)
+
+
+def _stem_levels(tid: str) -> dict[str, list[int]]:
     """Loudness of each stem, LEVEL_RATE times a second, as a percentage of its loud passages.
 
     Kept next to the stems, so a transition can look for bars where the drums or the melody really play.
@@ -143,6 +155,11 @@ def _levels(audio: np.ndarray, rate: int) -> list[int]:
 
 
 def pitch_classes(tid: str) -> dict[str, list[list[int]]]:
+    with pin(tid):
+        return _pitch_classes(tid)
+
+
+def _pitch_classes(tid: str) -> dict[str, list[list[int]]]:
     """How strong each of the 12 notes (from C) is in the voice and in the melody, CHROMA_RATE times a
     second. Kept next to the stems. Empty when the song hasn't been split.
 
@@ -234,6 +251,8 @@ def separate(path: Path, tid: str | None = None, *, force: bool = False) -> Stem
     if stems_ready(tid) and not force:
         return load_stems(tid)
     with song_lock(tid, "stems"):
+        if generation(tid) != load_config().track_cache(tid):  # upgraded: never put plain Demucs back
+            return load_stems(tid)
         _sweep(tid)
         if stems_ready(tid) and not force:  # another pass finished it while this one waited
             return load_stems(tid)
@@ -280,7 +299,7 @@ def _write(tid: str, stems: dict[str, np.ndarray], *, force: bool = False) -> No
     """
     import soundfile as sf
 
-    final = stems_folder(tid)
+    final = _quick_folder(tid)
     if not force and stems_ready(tid):
         return
     side = final.with_name(f"stems.{os.getpid()}.{uuid4().hex}.tmp")
@@ -351,7 +370,7 @@ def _abandoned(folder: Path) -> bool:
 
 def _sweep(tid: str) -> None:
     """Recover interrupted swaps under the song lock. Keep any backup we couldn't restore."""
-    final = stems_folder(tid)
+    final = _quick_folder(tid)
     if not os.path.isdir(os_path(final)):  # killed between the two renames: the old stems are still good
         for aside in sorted(final.parent.glob("stems.*.old")):
             whole = all(os.path.isfile(os_path(aside / f"{name}.flac")) for name in NAMES)

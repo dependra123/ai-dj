@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel
 
-from dj.config import load_config
+from dj.analysis.voices import generation, pin
 from dj.files import os_path
 
 LYRICS_VERSION = 1
@@ -189,6 +189,11 @@ class Lyrics(BaseModel):
 
 
 def voice_map(tid: str) -> Lyrics | None:
+    with pin(tid):
+        return _voice_map(tid)
+
+
+def _voice_map(tid: str) -> Lyrics | None:
     """Use stem measurements even when transcription failed or hasn't run yet."""
     from dj.analysis.stems import LEVEL_RATE, stem_levels
 
@@ -380,7 +385,7 @@ def find_notes(vocals: np.ndarray, rate: int, voice: list[int]) -> list[Note]:
 
 
 def path_of(tid: str) -> Path:
-    return load_config().track_cache(tid) / "lyrics.json"
+    return generation(tid) / "lyrics.json"
 
 
 def raw_path(tid: str) -> Path:
@@ -417,7 +422,7 @@ def transcribe(tid: str, *, threads: int = 6, force: bool = False) -> Lyrics:
 
     if not force and (cached := load(tid)):
         return cached
-    with song_lock(tid, "lyrics"):
+    with song_lock(tid, "lyrics"), pin(tid):
         if not force and (cached := load(tid)):  # another pass read it while this one waited
             return cached
         return _transcribe(tid, threads, force)
@@ -429,7 +434,7 @@ def _transcribe(tid: str, threads: int, force: bool) -> Lyrics:
 
     from dj.analysis.cache import read_model, write_model
 
-    vocal_path = load_config().track_cache(tid) / "stems" / "vocals.flac"
+    vocal_path = generation(tid) / "stems" / "vocals.flac"
     audio, rate = sf.read(os_path(vocal_path), dtype="float32", always_2d=True)
     mono = audio.mean(axis=1)
     duration = len(mono) / rate

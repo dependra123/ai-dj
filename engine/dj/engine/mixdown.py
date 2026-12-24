@@ -6,6 +6,7 @@ import threading
 import weakref
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -99,7 +100,9 @@ def mixdown(
         return first, last, early, joins_a, joins_b, made
 
     with ThreadPoolExecutor(WORKERS) as pool:
-        pieces = list(pool.map(cut, plan.clips))
+        # Each clip takes the caller's context along, so it reads the same set of stems (voices.pin).
+        pieces = list(pool.map(lambda held, clip: held.run(cut, clip), [copy_context() for _ in plan.clips],
+                               plan.clips))  # fmt: skip
     for at, clip in enumerate(plan.clips):
         ready, pieces[at] = pieces[at], None  # let go of each one once it is mixed
         if ready is None:

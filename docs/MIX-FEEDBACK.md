@@ -227,6 +227,30 @@ Listener: "7:12 it started really good, the best repeat, but then it just cut to
 Twelve voices split with BS-RoFormer, no mixing. Listener: "This is good" ✅. Earlier, against Demucs: "This model is better". Use
 these voices for every move that plays a voice on its own.
 
+## Sample 15: seven unseen songs, joined from planned mixes (Dec 23)
+
+Reviewer (by measurement): 6.5/10. No verdict from the listener yet. No clicks, no gaps that aren't in the originals, every
+drop within 14 ms of both songs' bar lines.
+
+| Change | Score | Why |
+|---|---|---|
+| POWER > Taste, filter fade | 6 | tidy but dull, 27% tempo jump |
+| Taste > Get Low, echo out | 5.5 | 4 to 5 dB quieter for 20 s, first rap line after 19 s |
+| Get Low > No Role Modelz, drum flip | 5.5 | sentence cut after "Now,"; the swapped drums are the most creative moment |
+| No Role Modelz > F Problems, title echo | 8.5 | line finishes, the next voice comes in on the drop |
+| F Problems > Yeah!, tempo jump | 5.5 | the build loses 6 dB and its bass, then a 28 s intro |
+| Yeah! > Hot In Herre, beat repeat | 6 | good repeat, but the drop lands on a thin intro; leaves mid-thought |
+
+Lessons:
+
+1. Judge the 4 to 8 s after the drop as well as the first hit: level, bass and time to the first vocal. Skip long intros.
+2. A build may lose 2 to 3 dB at most and keeps its kick or bass until the last beat.
+3. A line can't end on a pickup word ("Now", "But", "Cause", "And") when the next word follows within about 0.5 s.
+4. Check the phrase grid against the vocal and chorus entries. Hot In Herre's looks 2 bars early (likely, not proven).
+5. Cap a song at about 100 s, and end a mix on a finished line at full level, not with a fade into a new chorus.
+6. Reward 2 to 4 bars of real layering. This mix has none.
+7. The live version did worse on these songs than on the first set: 17 to 20 minutes for 10 songs, with 1 to 3 tricks.
+
 ## For the app
 
 | Need | Where | Job |

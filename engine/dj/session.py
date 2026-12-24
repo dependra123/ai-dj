@@ -123,7 +123,7 @@ class Session:
 
     def start(self) -> None:
         self.engine.subscribe(self.on_event)
-        for name, target in (("library", self._watch), ("brain", self._think)):
+        for name, target in (("library", self._watch), ("brain", self._think), ("voices", self._voices)):
             thread = threading.Thread(target=target, daemon=True, name=f"dj-{name}")
             thread.start()
             self._threads.append(thread)
@@ -163,6 +163,17 @@ class Session:
                 self._inbox.put("queue")
         elif isinstance(event, ErrorEvent) and event.code == "track_failed":
             self._inbox.put("failed")
+
+    # --- voices thread ---
+
+    def _voices(self) -> None:
+        """Better stems, made while nothing plays. Another process does the work; this only starts and stops
+        it, and returns at once without the separator."""
+        if "PYTEST_CURRENT_TEST" in os.environ:  # tests must never touch the card or the separator
+            return
+        from dj.analysis.voices import run_when_idle
+
+        run_when_idle(lambda: not self.engine.state().playing, self._stop)
 
     # --- brain thread ---
 

@@ -22,6 +22,7 @@ from typing import Any, Literal, get_args
 import mutagen
 from pydantic import ValidationError
 
+from dj.analysis.voices import resolve
 from dj.brain.db import connect, utc_now
 from dj.brain.text import fold
 from dj.contracts import Analysis, RequestItem, ScanError, ScanReport, Track
@@ -349,7 +350,7 @@ class Library:
         return ranking, current
 
     def stems_ready(self, key: str) -> bool:
-        stems = self.cache_dir / key / "stems"
+        stems = resolve(self.cache_dir / key)[0] / "stems"
         return all((stems / f"{name}.flac").is_file() for name in ("drums", "bass", "vocals", "other"))
 
     # -- tracks -----------------------------------------------------------------------------------

@@ -23,6 +23,7 @@ from typing import Any, Literal, Protocol
 import numpy as np
 
 from dj.analysis import lyrics
+from dj.analysis.voices import pin
 from dj.config import Config
 from dj.contracts import (
     Analysis,
@@ -1007,7 +1008,8 @@ class Engine:
             self._wake.set()
             return
         try:
-            self._line_up(on_air, waiting, item, song, plan, why, skip, locked, force_wild, stop, relook)
+            with pin(on_air.song.id, song.id, config=self.config):  # one set of stems for the whole mix
+                self._line_up(on_air, waiting, item, song, plan, why, skip, locked, force_wild, stop, relook)
         except Exception as error:
             log.exception("Lining up %s", song.track.title)
             self._line_up_failed(on_air, waiting, item, error)

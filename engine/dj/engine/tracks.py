@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from dj.analysis.voices import RATE as STEM_RATE
+from dj.analysis.voices import generation, resolve
 from dj.config import Config
 from dj.contracts import Analysis, AnalysisSummary, Palette, PaletteColor, Track, Vibe
 from dj.engine.dsp import SR
@@ -252,16 +255,16 @@ class StemStore:
         self.limit = limit
         self.active = True
         self.gains: dict[str, float] = {}
-        self._held: dict[tuple[str, str, float], np.ndarray] = {}  # oldest use first
+        self._held: dict[tuple[str, str, float, Path, str], np.ndarray] = {}  # oldest use first
         self._lock = threading.Lock()  # never touched by the audio callback or the render thread
-        self._loading: dict[tuple[str, str, float], threading.Lock] = {}  # so each is decoded once
+        self._loading: dict[tuple[str, str, float, Path, str], threading.Lock] = {}  # so each is decoded once
 
     @property
     def held_bytes(self) -> int:
         return sum(audio.nbytes for audio in self._held.values())
 
     def names(self, tid: str) -> frozenset[str]:
-        folder = self.config.track_cache(tid) / "stems"
+        folder = generation(tid, self.config) / "stems"
         return frozenset(n for n in ("drums", "bass", "vocals", "other") if (folder / f"{n}.flac").exists())
 
     def keep(self, *ids: str) -> None:
@@ -273,7 +276,10 @@ class StemStore:
         """Read-only: the next clip gets the same array."""
         from dj.engine.audio import read_audio
 
-        key = (tid, name, self.gains.get(tid, 1.0))
+        root, made = resolve(self.config.track_cache(tid))
+        folder = root / "stems"
+        # The folder and the publication are in the key: a new set is never served an old array.
+        key = (tid, name, self.gains.get(tid, 1.0), folder, made)
         with self._lock:
             if key in self._held:
                 self._held[key] = self._held.pop(key)
@@ -283,12 +289,16 @@ class StemStore:
             with self._lock:
                 if key in self._held:  # another clip got it while this one waited
                     return self._held[key]
-            audio = read_audio(self.config.track_cache(tid) / "stems" / f"{name}.flac")
+            audio = read_audio(folder / f"{name}.flac")
+            if made:  # an upgraded set says how long its stems are; a file cut since then must not play
+                frames = json.loads((root / "models.json").read_text(encoding="utf-8"))["frames"]
+                if len(audio) != -(-frames * SR // STEM_RATE):
+                    raise ValueError(f"The {name} stem of {tid} is not its full length")
             audio *= np.float32(key[2])
             audio.flags.writeable = False
             return self._hold(key, audio)
 
-    def _hold(self, key: tuple[str, str, float], audio: np.ndarray) -> np.ndarray:
+    def _hold(self, key: tuple[str, str, float, Path, str], audio: np.ndarray) -> np.ndarray:
         with self._lock:
             self._loading.pop(key, None)
             while self._held and self.held_bytes + audio.nbytes > self.limit:

@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from dj.analysis.voices import pin
 from dj.config import load_config
 from dj.contracts import Track
 from dj.engine import points
@@ -75,6 +76,11 @@ def render_offline(a: Path, b: Path, transition: str, out_wav: Path, bars: int =
     if transition not in REGISTRY:
         raise SystemExit(f"No transition called {transition}. There are: {', '.join(sorted(REGISTRY))}")
     first, second = open_song(a), open_song(b)
+    with pin(first.id, second.id):
+        _render(first, second, transition, out_wav, bars)
+
+
+def _render(first: Song, second: Song, transition: str, out_wav: Path, bars: int) -> None:
     stems = StemStore(load_config())
     stems.gains = {first.id: first.gain, second.id: second.gain}
     ctx, why = context(first, second, transition, max(bars, REGISTRY[transition].min_bars), stems)

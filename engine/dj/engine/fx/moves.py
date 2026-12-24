@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from dj.analysis.voices import pin
 from dj.config import load_config
 from dj.engine.dsp import SR
 from dj.engine.grid import BAR
@@ -58,15 +59,22 @@ def contexts(a: Song, b: Song, move: Any, stems: StemStore, seed: int = 0) -> li
 
 
 def render_moves(a: Path, b: Path, out_dir: Path) -> list[Path]:
+    from dj.engine.offline import open_song
+
+    first, second = open_song(a), open_song(b)
+    with pin(first.id, second.id):
+        return _render_moves(first, second, out_dir)
+
+
+def _render_moves(first: Song, second: Song, out_dir: Path) -> list[Path]:
     import soundfile as sf
 
     from dj.analysis.lyrics import load as load_words
     from dj.engine.align import lock_drums
-    from dj.engine.offline import join, open_song
+    from dj.engine.offline import join
     from dj.engine.transitions.wild import MOVES
     from dj.engine.transitions.wild.rules import check, layers, off_grid_ms
 
-    first, second = open_song(a), open_song(b)
     store = StemStore(load_config())
     store.gains = {first.id: first.gain, second.id: second.gain}
     for song in (first, second):

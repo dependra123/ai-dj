@@ -13,10 +13,11 @@ The existing schema fits. Please update the settings description and wire up the
        return plan_mixes(args)
    ```
    `main()` already calls `freeze_support()`, which the worker processes need in the packaged app.
-2. Suggested `MixRecipe.settings` description is "move (what move.settings(ctx) returned), mix (both cues, tempos,
+2. Done on job/m-live. Suggested `MixRecipe.settings` description is "move (what move.settings(ctx) returned), mix (both cues, tempos,
    bars, seed, exit_beat, carry, voice_beat, gains) and clips (bank request, clip id,
    source and fitted file hashes, hit and offset)". It says "Replayed as is" now.
-3. `docs/CONTRACTS.md`: `best_recipe(from_id, to_id, chaos, recent, *, after_s=0.0, down=())`,
+3. Done but for the docs: add `preview(recipe, old, new) -> (ctx, RenderPlan)`, `stamp(config)` and the optional `config` of
+   `warm()` and `refresh()`. `docs/CONTRACTS.md`: `best_recipe(from_id, to_id, chaos, recent, *, after_s=0.0, down=())`,
    `candidates(from_id, to_id, recent, *, after_s=0.0, down=(), failed=()) -> Candidates {calm, tricks}`, plus
    `warm()`, `refresh()` and `replay(recipe, old, new, stems) -> Replayed {ctx, made, outgoing}`.
    Session startup calls `warm()` on a worker. The library, analysis, effects and planner completion handlers
@@ -27,7 +28,7 @@ The existing schema fits. Please update the settings description and wire up the
    the ids with a thumbs down to `candidates(down=...)` so one is never played again before the next planning run.
 
 ## Engine (job H or B)
-1. A way to put an already rendered mix on the timeline. docs/handoff/m.md has the exact steps. `Engine._place` would take
+1. Done on job/m-live. A way to put an already rendered mix on the timeline. docs/handoff/m.md has the exact steps. `Engine._place` would take
    `ready: Rendered | None` and skip `lock_drums`, `fit` and `_mixdown` when it is given. Lining the drums up a second
    time would move the cue and change the sound.
 2. A shared `render_and_check(name, ctx, old, new, stems) -> (Rendered, Fault | None)` outside `Engine`. The loop that adds

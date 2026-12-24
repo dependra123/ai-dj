@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./test_audio/**)",
+      "Read(./out/**)",
+      "Read(**/node_modules/**)",
+      "Read(**/.venv/**)",
+      "Read(./app/out/**)",
+      "Read(./.sandbox/**)",
+      "Read(./tools/**)",
+      "Read(**/__pycache__/**)",
+      "Read(**/.mypy_cache/**)",
+      "Read(**/.ruff_cache/**)",
+      "Read(**/.pytest_cache/**)",
+      "Read(~/AppData/Local/ai-dj/cache/**)",
+      "Read(~/AppData/Local/ai-dj/models/**)",
+      "Read(~/AppData/Local/ai-dj/fxbank/**)",
+      "Read(~/AppData/Local/ai-dj/separator/**)"
+    ]
+  }
+}

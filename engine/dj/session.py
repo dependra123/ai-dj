@@ -1,9 +1,11 @@
 """Joins the parts up: keeps the library in step with the folder and plans every next song.
 
-Two threads of its own, and neither is ever waited for by the engine:
+Threads of its own, and none is ever waited for by the engine:
 - `library` scans the folder at the start, after a change of folder, and when files appear or go. New songs
   are measured by a separate low-priority process, so playback never shares Python with it.
 - `brain` records what played and asks SetBuilder for the next transition.
+- `mixes` keeps the pre-planned mixes in memory up to date.
+- `voices` makes better stems while nothing plays.
 """
 
 from __future__ import annotations
@@ -17,11 +19,13 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
+from dj import mixplan
 from dj.brain import ChaosDial, Library, SetBuilder
 from dj.config import REPO_DIR, Config, load_config
 from dj.contracts import (
@@ -44,6 +48,8 @@ SLOWEST_LOOK_S = 60.0  # a slow drive is looked at less often, but at least this
 BROKEN = ("Not a readable audio file.", "The file name is not valid text.")  # trying again won't help
 RETRY_S = 30.0  # wait after a scan that couldn't read everything. Doubles up to an hour.
 KEEP_REQUESTS_S = 3 * 3600.0  # after a restart, newer requests go back in the queue and older ones are closed
+MIXES_S = 30.0  # how often to look for new pre-planned mixes
+LONGEST_REST_S = 600.0  # between tries when they can't be read
 SETTLE_S = 15.0  # a request this new may still be on its way into the engine's queue
 
 Signature = dict[str, tuple[int, int]]
@@ -116,6 +122,7 @@ class Session:
         # The library thread's own, but for _folder and _look.
         self._folder = self.config.library
         self._look = threading.Event()
+        self._changes = 0  # times songs were added, removed or measured
         self._tried: set[str] = set()
         self._measured: set[str] = set()
 
@@ -123,7 +130,8 @@ class Session:
 
     def start(self) -> None:
         self.engine.subscribe(self.on_event)
-        for name, target in (("library", self._watch), ("brain", self._think), ("voices", self._voices)):
+        for name, target in (("library", self._watch), ("brain", self._think), ("voices", self._voices),
+                             ("mixes", self._mixes)):  # fmt: skip
             thread = threading.Thread(target=target, daemon=True, name=f"dj-{name}")
             thread.start()
             self._threads.append(thread)
@@ -174,6 +182,42 @@ class Session:
         from dj.analysis.voices import run_when_idle
 
         run_when_idle(lambda: not self.engine.state().playing, self._stop)
+
+    # --- mixes thread ---
+
+    def _mixes(self) -> None:
+        """Checking the plans reads and hashes whole songs the first time, so it happens here and only after a
+        change that has settled: a planner that is still running writes a pair every 15 s or so. Stems
+        change only while nothing plays, so playing again counts as a change too. When it fails or a file is
+        locked it is tried again, after longer and longer."""
+        done: tuple[object, ...] = ()
+        attempted = False
+        before: tuple[object, ...] | None = None
+        plays, was_playing = 0, False
+        retry_at, rest = 0.0, MIXES_S
+        while not self._stop.is_set():
+            try:
+                playing = self.engine.state().playing
+                plays += playing and not was_playing
+                was_playing = playing
+                config = replace(self.config, library=self._folder)
+                plans = mixplan.stamp(config)
+                now = (plans, self._folder, self._changes, plays)
+                # At the start there is nothing to wait for.
+                settled = now == before or before is None
+                if now != before:
+                    retry_at, rest = 0.0, MIXES_S
+                if now != done and settled and (plans or attempted) and time.monotonic() >= retry_at:
+                    attempted = True
+                    if mixplan.refresh(config):
+                        done = now
+                    else:
+                        retry_at, rest = time.monotonic() + rest, min(LONGEST_REST_S, 2 * rest)
+                    self.engine.mixes_changed()
+                before = now
+            except Exception:
+                log.exception("Reading the planned mixes failed")
+            self._stop.wait(MIXES_S)
 
     # --- brain thread ---
 
@@ -313,6 +357,7 @@ class Session:
                     if worker is not None and worker.poll() is not None:
                         worker = None
                         self._inbox.put("measured")
+                        self._changes += 1
                     if time.monotonic() >= look_at or looked != folder:
                         looked = folder
                         begun = time.monotonic()
@@ -351,6 +396,7 @@ class Session:
             folder, report.track_count, report.added, report.removed, len(report.errors),
         )  # fmt: skip
         if report.added or report.removed or report.updated:
+            self._changes += 1
             counts = f"{report.added} new, {report.removed} gone"
             self.engine.note("library", f"{report.track_count} songs: {counts}.")
         if self._current is None or report.removed:

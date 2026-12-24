@@ -13,7 +13,7 @@ import numpy as np
 from dj.analysis import lyrics
 from dj.analysis.stems import hit_times_ms, usual_offset_ms
 from dj.contracts import RecipeCheck
-from dj.engine import points
+from dj.engine import lines, points
 from dj.engine.dsp import SR
 from dj.engine.grid import BAR
 from dj.engine.mixdown import Rendered
@@ -79,7 +79,7 @@ def _starts_with_the_file(problem: rules.Problem, played: Replayed) -> bool:
                 continue
             # Never excuse an outgoing cut on the same beat.
             old = played.ctx.out
-            words = lyrics.load(old.track_id)
+            words = lines.heard(lyrics.load(old.track_id), old.analysis)  # as rules.check reads it
             if words is None:
                 return False
             voice = rules._look(made.plan, old, "a", words)

@@ -30,7 +30,7 @@ SOUND = (
 )  # fmt: skip
 WILD = tuple(f"engine/transitions/wild/{name}" for name in ("base", "build", "keys", "song"))
 RULES = (
-    "analysis/lyrics", "analysis/stems", "engine/points", "engine/transitions/wild/keys",
+    "analysis/lyrics", "analysis/stems", "engine/lines", "engine/points", "engine/transitions/wild/keys",
     "engine/transitions/wild/rules", "engine/transitions/wild/song", "mixplan/checks",
 )  # fmt: skip
 CHOICE = ("engine/align", "engine/planner", "mixplan/spots")  # where to look, but not how it sounds
@@ -174,11 +174,12 @@ def _stamp(path: Path) -> Stamp:
 
 
 def song_versions(
-    config: Config, tid: str, path: Path, hashes: Hashes | None = None
+    config: Config, tid: str, path: Path, hashes: Hashes | None = None, strict: bool = False
 ) -> dict[str, str] | None:
     """Short hashes of everything measured on a song, or None when any of it is missing or locked.
 
     `hashes` remembers file contents by _stamp, so a file is read again only after it was written to.
+    strict: raise when a file is there but can't be read just now, so the caller can try again.
     """
     memo = hashes if hashes is not None else {}
 
@@ -205,7 +206,11 @@ def song_versions(
         if selected != base:
             found["stems"] = _digest(selected.name, found["stems"])
         return found
+    except FileNotFoundError:
+        return None
     except OSError:
+        if strict:
+            raise
         return None
 
 

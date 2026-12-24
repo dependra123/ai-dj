@@ -10,12 +10,12 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from dj.analysis import lyrics
 from dj.brain import music
 from dj.contracts import PlannedTransition
-from dj.engine import planner, points
+from dj.engine import lines, planner, points
 from dj.engine.align import lock_drums
 from dj.engine.dsp import SR
+from dj.engine.grid import BAR
 from dj.engine.planner import Choice, Stems
 from dj.engine.tracks import Song
 from dj.engine.transitions import REGISTRY
@@ -51,11 +51,17 @@ def came_in(song: Song) -> float:
     return music.mix_in_point(song.analysis)
 
 
+def latest(old: Song) -> float:
+    """The live engine wants the new song in by then, so a clean mix that lands later would never play."""
+    return came_in(old) + points.MAX_PLAY_S + 2 * BAR * 60 / old.analysis.bpm
+
+
 def exits(old: Song) -> list[float]:
     """Phrase starts to leave on, the set builder's own choice first, then its neighbours."""
     entered = came_in(old)
     due, _ = music.mix_out_point(old.analysis, entered, False, old.duration_s)
-    starts = [t for t in points.phrase_starts(old.analysis) if t >= entered + points.MIN_PLAY_S] or [due]
+    soonest, last = entered + points.MIN_PLAY_S, latest(old)
+    starts = [t for t in points.phrase_starts(old.analysis) if soonest <= t <= last] or [due]
     return sorted(starts, key=lambda t: abs(t - due))[:MOST_EXITS]
 
 
@@ -65,7 +71,7 @@ def entries(new: Song) -> list[float]:
     A sparse entry makes any trick feel weak (docs/MIX-FEEDBACK.md, sample 10).
     """
     first = music.mix_in_point(new.analysis)
-    words = lyrics.voice_map(new.id)
+    words = lines.voice_map(new.id, new.analysis, entering=True)
     size = round(OPENING_S * SR)
 
     def loud(t: float) -> float:
@@ -73,7 +79,10 @@ def entries(new: Song) -> list[float]:
         return float(np.mean(np.square(part, dtype=np.float64))) if len(part) else 0.0
 
     def clear(t: float) -> bool:
-        return points.room(new.duration_s, t) and not points.cuts_vocal(new.analysis, t, words=words)
+        # Between two sentences, not just at any breath, as the planner wants it.
+        return points.room(new.duration_s, t) and not points.cuts_vocal(
+            new.analysis, t, words=words, leaving=True
+        )
 
     starts = [t for t in points.phrase_starts(new.analysis) if clear(t)]
     early = [t for t in starts if t <= max(music.MAX_ENTRY_S, new.duration_s / 4)]
@@ -102,6 +111,9 @@ def spots(name: str, old: Song, new: Song, stems: Stems, bank: Path) -> Iterator
         if spot in seen:
             continue
         seen.add(spot)
+        if REGISTRY[name].tier == "clean" and planner.lands_at(found) > latest(old):
+            yield "lands after the song's time is up"
+            continue
         planned = ctx.in_.cue_s
         if ctx.out.cue_s not in points.phrase_starts(old.analysis) or planned not in points.phrase_starts(
             new.analysis
@@ -149,7 +161,7 @@ def _ask(
 def _line_up(choice: Choice, old: Song, new: Song) -> Choice | None:
     """Both songs' drums together, as the live engine does before it renders a blend."""
     ctx, _ = lock_drums(choice.ctx, old.audio, new.audio)
-    words = lyrics.voice_map(new.id)
+    words = lines.voice_map(new.id, new.analysis, entering=True)
     wild = REGISTRY[choice.name].tier != "clean"
     if ctx.in_.cue_s not in points.phrase_starts(new.analysis):
         return None

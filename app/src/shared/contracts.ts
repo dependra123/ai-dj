@@ -80,7 +80,7 @@ export interface MixRecipe {
   stretch_ratio: number
   seed: number
   /**
-   * What move.settings(ctx) returned. Replayed as is
+   * move (what move.settings(ctx) returned), mix (both cues, tempos, bars, seed, exit_beat, carry, voice_beat, gains) and clips (bank request, clip id, source and fitted file hashes, hit and offset). Replayed as is
    */
   settings: {
     [k: string]: unknown

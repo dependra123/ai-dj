@@ -140,9 +140,9 @@ def leaves_at(choice: Choice) -> float:
     return choice.ctx.out.cue_s + tempo.seconds(plan.start) - tempo.seconds(0)
 
 
-def lands_at(choice: Choice) -> float:
-    """Where in the old song the new one takes over."""
-    plan = REGISTRY[choice.name].render(choice.ctx)
+def lands_at(choice: Choice, plan: RenderPlan | None = None) -> float:
+    """Where in the old song the new one takes over. plan: if it isn't what the move would render now."""
+    plan = plan or REGISTRY[choice.name].render(choice.ctx)
     tempo = TempoMap(list(plan.tempo))
     return choice.ctx.out.cue_s + tempo.seconds(plan.land) - tempo.seconds(0)
 
@@ -152,9 +152,14 @@ def last_trick(recent: list[str]) -> str | None:
     return next((m for m in reversed(recent) if m in REGISTRY and REGISTRY[m].tier != "clean"), None)
 
 
-def voice_stops(choice: Choice) -> list[float]:
+def tired(name: str, recent: list[str]) -> bool:
+    """Did this clean move play last, or twice lately? Then the others are looked at first."""
+    return name in recent[-1:] or recent[1 - VARIED :].count(name) >= 2
+
+
+def voice_stops(choice: Choice, plan: RenderPlan | None = None) -> list[float]:
     """Seconds in the old song where its voice stops, without repeats and handovers between clips."""
-    plan, side = REGISTRY[choice.name].render(choice.ctx), choice.ctx.out
+    plan, side = plan or REGISTRY[choice.name].render(choice.ctx), choice.ctx.out
     tempo = TempoMap(list(plan.tempo))
     parts: list[tuple[float, float, float, float]] = []  # plan beats, then seconds in the song
     for clip in plan.clips:

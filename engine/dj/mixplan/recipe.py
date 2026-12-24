@@ -27,7 +27,7 @@ from dj.engine.dsp import SR
 from dj.engine.mixdown import Rendered, StemLoader, mixdown
 from dj.engine.planner import Choice
 from dj.engine.tracks import Song, StemStore
-from dj.engine.transitions import REGISTRY, Side, TransitionContext
+from dj.engine.transitions import REGISTRY, RenderPlan, Side, TransitionContext
 from dj.mixplan.versions import content
 
 GAIN_SLACK = 1e-6
@@ -131,23 +131,28 @@ def _with_clips(settings: dict[str, Any], bank: Path) -> dict[str, Any]:
     return move
 
 
+def _plan(name: str, settings: dict[str, Any], ctx: TransitionContext, bank: Path | None) -> RenderPlan:
+    move = REGISTRY[name]
+    again = getattr(move, "replay", None)
+    if again:
+        plan: RenderPlan = again(ctx, _with_clips(settings, bank or load_config().fxbank_dir))
+        return plan
+    return move.render(ctx)
+
+
 def render(
     name: str, settings: dict[str, Any], old: Song, new: Song, stems: StemLoader, bank: Path | None = None
 ) -> Replayed:
     """The mix these settings stand for, through the live engine's own mixdown."""
-    ctx, move = context_of(settings, old, new), REGISTRY[name]
-    again = getattr(move, "replay", None)
-    if again:
-        plan = again(ctx, _with_clips(settings, bank or load_config().fxbank_dir))
-    else:
-        plan = move.render(ctx)
+    ctx = context_of(settings, old, new)
+    plan = _plan(name, settings, ctx, bank)
     outgoing: list[np.ndarray] = []
     load = stems
     if not isinstance(stems, StemStore):  # mixdown asks from several threads at once
         sources = {
             (old.id if c.deck == "a" else new.id, c.source) for c in plan.clips if c.source != "mix"
         }
-        loaded = {key: stems(*key) for key in sources}
+        loaded: dict[Any, np.ndarray] = {key: stems(*key) for key in sources}
 
         def cached(tid: str, name: str) -> np.ndarray:
             return loaded[tid, name]
@@ -158,22 +163,26 @@ def render(
     return Replayed(ctx, made, outgoing[0])
 
 
+def preview(
+    recipe: MixRecipe, old: Song, new: Song, bank: Path | None = None
+) -> tuple[TransitionContext, RenderPlan]:  # fmt: skip
+    """What replay() would render, without the sound. Takes milliseconds. Raises DoesNotFit as replay does."""
+    _still_fits(recipe, old, new)
+    try:
+        ctx = context_of(recipe.settings, old, new)
+        return ctx, _plan(recipe.transition, recipe.settings, ctx, bank)
+    except (OSError, RuntimeError, LookupError, ValueError) as error:
+        raise DoesNotFit("cannot reproduce the saved mix") from error
+
+
 def replay(recipe: MixRecipe, old: Song, new: Song, stems: StemLoader, bank: Path | None = None) -> Replayed:
     """The recipe's mix again, sample for sample. Raises DoesNotFit when it can't be.
 
     `stems` must be a StemStore whose `gains` hold both songs' gains, as the live engine's does.
     """
-    if (old.id, new.id) != (recipe.from_id, recipe.to_id):
-        raise DoesNotFit("the recipe is for two other songs")
-    # Its beats and tempos are numbers of their own, so a grid that was moved since would go unnoticed.
-    mix = recipe.settings.get("mix", {})
-    for song, key in ((old, "out_s"), (new, "planned_in_s")):
-        if mix.get(key) not in points.phrase_starts(song.analysis):
-            raise DoesNotFit(f"{key} is no phrase start of {song.id} any more")
+    _still_fits(recipe, old, new)
     config = getattr(stems, "config", None)
     try:
-        if recipe.transition == "beat_repeat" and not REPEAT_FIELDS <= recipe.settings["move"].keys():
-            raise DoesNotFit("obsolete beat repeat settings")
         with pin(old.id, new.id, config=config or load_config()):
             played = render(recipe.transition, recipe.settings, old, new, stems, bank)
     except (OSError, RuntimeError, LookupError, ValueError) as error:
@@ -181,6 +190,18 @@ def replay(recipe: MixRecipe, old: Song, new: Song, stems: StemLoader, bank: Pat
     if audio_hash(played.made) != recipe.audio_hash:
         raise DoesNotFit("the rendered audio or its joins changed")
     return played
+
+
+def _still_fits(recipe: MixRecipe, old: Song, new: Song) -> None:
+    if (old.id, new.id) != (recipe.from_id, recipe.to_id):
+        raise DoesNotFit("the recipe is for two other songs")
+    # Its beats and tempos are numbers of their own, so a grid that was moved since would go unnoticed.
+    mix = recipe.settings.get("mix", {})
+    for song, key in ((old, "out_s"), (new, "planned_in_s")):
+        if mix.get(key) not in points.phrase_starts(song.analysis):
+            raise DoesNotFit(f"{key} is no phrase start of {song.id} any more")
+    if recipe.transition == "beat_repeat" and not REPEAT_FIELDS <= recipe.settings.get("move", {}).keys():
+        raise DoesNotFit("obsolete beat repeat settings")
 
 
 def audio_hash(made: Rendered) -> str:

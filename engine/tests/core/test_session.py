@@ -449,3 +449,75 @@ def test_the_separator_settings_come_from_the_env_file_too(monkeypatch, tmp_path
     assert load_config().separator_python == python and load_config().voices_card_wait_s == "12"
     monkeypatch.setenv("DJ_VOICES_CARD_WAIT_S", "7")
     assert load_config().voices_card_wait_s == "7"
+
+
+def test_planned_mixes_are_read_again_only_after_a_change_that_settled(monkeypatch, tmp_path):
+    import dj.session as module
+
+    stamps, read, told = [()], [], []
+    monkeypatch.setattr(module, "MIXES_S", 0.02)
+    monkeypatch.setattr(module.mixplan, "stamp", lambda config: stamps[-1])
+    monkeypatch.setattr(module.mixplan, "refresh", lambda c: not read.append((stamps[-1], c.library)))
+    engine = QuietEngine()
+    monkeypatch.setattr(engine, "mixes_changed", lambda: told.append(len(read)))
+    session = Session(engine=engine, prepare=lambda folder: Worker(), seed=1)
+    thread = threading.Thread(target=session._mixes, daemon=True)
+    thread.start()
+    try:
+        time.sleep(0.2)
+        assert not read  # nothing was planned, so no song is read
+        stamps.append((1, 0))
+        wait_for(lambda: read)
+        for n in range(2, 12):  # a planner at work
+            stamps.append((n, 0))
+            time.sleep(0.02)
+        wait_for(lambda: read[-1][0] == (11, 0))
+        time.sleep(0.2)
+        settled = len(read)
+        assert told == list(range(1, settled + 1))
+        engine._playing = True  # better stems may have been made while it was quiet
+        wait_for(lambda: len(read) == settled + 1)
+        session.library_changed(tmp_path)
+        wait_for(lambda: read[-1][1] == tmp_path)
+    finally:
+        session._stop.set()
+        thread.join(3)
+    assert not thread.is_alive()
+
+
+def test_removing_all_plans_after_a_partial_first_refresh(monkeypatch):
+    import dj.session as module
+
+    session = Session(engine=QuietEngine(), prepare=lambda folder: Worker(), seed=1)
+    stamps = [(1, 0), (), ()]
+    read = []
+
+    def advance(timeout):
+        stamps.pop(0)
+        if not stamps:
+            session._stop.set()
+
+    monkeypatch.setattr(module.mixplan, "stamp", lambda _: stamps[0])
+    monkeypatch.setattr(module.mixplan, "refresh", lambda _: read.append(stamps[0]) or False)
+    monkeypatch.setattr(session._stop, "wait", advance)
+    session._mixes()
+    assert read == [(1, 0), ()]
+
+
+def test_planned_mixes_that_could_not_be_read_are_tried_again(monkeypatch):
+    import dj.session as module
+
+    answers, read = [False, False, True], []
+    monkeypatch.setattr(module, "MIXES_S", 0.02)
+    monkeypatch.setattr(module.mixplan, "stamp", lambda config: (1, 0))
+    monkeypatch.setattr(module.mixplan, "refresh", lambda _: read.append(1) or answers[len(read) - 1])
+    session = Session(engine=QuietEngine(), prepare=lambda folder: Worker(), seed=1)
+    thread = threading.Thread(target=session._mixes, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: len(read) == 3)
+        time.sleep(0.3)
+        assert len(read) == 3  # it worked, so that is it
+    finally:
+        session._stop.set()
+        thread.join(3)

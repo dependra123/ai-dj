@@ -28,4 +28,4 @@ The no-moves test is fixed. The session uses the existing ChaosDial interface.
 ## Analysis and mixplan
 
 - `dj/engine/lines.py` corrects `Lyrics.ends` when a mix is planned: no ends on pickup words, more ends in long waits.
-  It belongs in `dj.analysis.lyrics`, so every caller gets the same ends. Until then `mixplan` should call `lines.voice_map` (with `entering=True` for the incoming song).
+  It belongs in `dj.analysis.lyrics`, so every caller gets the same ends. Until then `mixplan` calls `lines.voice_map` (with `entering=True` for the incoming song), done on job/m-live.

@@ -621,7 +621,9 @@ class MixRecipe(BaseModel):
     seed: int
     settings: Annotated[
         dict[str, Any],
-        Field(description='What move.settings(ctx) returned. Replayed as is'),
+        Field(
+            description='move (what move.settings(ctx) returned), mix (both cues, tempos, bars, seed, exit_beat, carry, voice_beat, gains) and clips (bank request, clip id, source and fitted file hashes, hit and offset). Replayed as is'
+        ),
     ]
     clips: Annotated[list[str], Field(description='FxClip ids used, in order')]
     versions: Annotated[

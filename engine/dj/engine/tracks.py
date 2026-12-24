@@ -45,17 +45,21 @@ class FolderTracks:
     def __init__(self, folder: Path | None) -> None:
         self.folder = folder
         self._tracks: dict[str, Track] | None = None
+        self.skipped = 0  # files, or the whole folder, that couldn't be read just now
         self._lock = threading.Lock()
 
     def _load(self) -> dict[str, Track]:
         with self._lock:
             if self._tracks is None:
                 self._tracks = {}
-                if self.folder is not None and library_info(self.folder).status == "ok":
+                status = library_info(self.folder).status if self.folder is not None else "empty"
+                self.skipped = int(status not in ("ok", "empty"))
+                if self.folder is not None and status == "ok":
                     for path in iter_audio_files(self.folder):
                         try:
                             found = self._read(path)
                         except OSError as error:
+                            self.skipped += 1
                             log.warning("Skipping %s: %s", path, error)
                         else:
                             self._tracks.setdefault(found.id, found)

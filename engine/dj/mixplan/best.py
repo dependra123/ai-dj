@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
@@ -19,6 +20,7 @@ from dj.contracts import MixRecipe
 from dj.engine import points
 from dj.engine.tracks import FolderTracks, cached_analysis
 from dj.engine.transitions import REGISTRY
+from dj.files import os_path
 from dj.mixplan import store, versions
 from dj.mixplan.checks import NAMES
 from dj.mixplan.recipe import REPEAT_FIELDS, clips_current, recipe_id
@@ -137,6 +139,7 @@ class Book:
     def __init__(self, config: Config, hashes: versions.Hashes | None = None) -> None:
         self.config = config
         self.hashes: versions.Hashes = {} if hashes is None else hashes
+        self.locked: list[str] = []  # what the last refresh couldn't read just then. Worth another try
         self._pairs: dict[tuple[str, str], tuple[Entry, ...]] = {}
 
     def warm(self) -> None:
@@ -144,19 +147,25 @@ class Book:
 
     def refresh(self) -> None:
         songs, phrases = {}, {}
+        locked: list[str] = []
         bank = self.config.fxbank_dir
         index = versions.bank_version(bank)
-        for track in FolderTracks(self.config.library).tracks():
+        shelf = FolderTracks(self.config.library)
+        for track in shelf.tracks():
             tid = track.id
             try:
-                version = versions.song_versions(self.config, tid, Path(track.path), self.hashes)
+                version = versions.song_versions(self.config, tid, Path(track.path), self.hashes, True)
                 analysis = cached_analysis(self.config, tid)
             except OSError as error:  # locked or on a drive that went away: only this song is left out
+                locked.append(tid)
                 log.warning("Leaving out %s (%s)", tid, type(error).__name__)
                 continue
             if version and analysis:
                 songs[tid] = version
                 phrases[tid] = set(points.phrase_starts(analysis))
+
+        if shelf.skipped:
+            locked.append("the library")
 
         @cache
         def decoded(tid: str, decoder: str) -> dict[str, str] | None:
@@ -172,14 +181,16 @@ class Book:
             return found
 
         ready: dict[tuple[str, str], tuple[Entry, ...]] = {}
-        for pair, recipe in store.kept_recipes(self.config):
+        for pair, recipe in store.kept_recipes(self.config, locked):
             try:
                 _validate(recipe, pair, song, phrases, bank, index)
             except Exception as error:
+                if isinstance(error, OSError) and not isinstance(error, FileNotFoundError):
+                    locked.append(recipe.id)
                 log.warning("Skipping recipe %r (%s)", recipe.id, str(error).partition("\n")[0])
             else:
                 ready[pair] = *ready.get(pair, ()), Entry.of(recipe, recipe.model_dump_json().encode())
-        self._pairs = ready
+        self._pairs, self.locked = ready, locked
 
     def current(self, from_id: str, to_id: str) -> list[MixRecipe]:
         return [entry.recipe() for entry in self._pairs.get((from_id, to_id), ())]
@@ -229,37 +240,55 @@ _writers = threading.Lock()
 _asking = threading.Lock()  # guards the two counts, never held while building
 _asked = 0  # refreshes asked for so far
 _covered = 0  # of those, how many the last finished build came after
+_complete = False  # did that build work, with nothing left out? Only used while holding _writers
 _hashes: versions.Hashes = {}  # from one refresh to the next. Only used while holding _writers
 
 
-def refresh() -> None:
-    """Called by the background library or planning worker after a change.
+def stamp(config: Config) -> tuple[object, ...]:
+    """Changes when plans or the effects bank do. Empty while nothing is planned. Reads no file."""
+    try:
+        with os.scandir(os_path(store.folder(config) / "pairs")) as files:
+            plans = sorted((f.name, f.stat().st_mtime_ns) for f in files if f.name.endswith(".json"))
+    except FileNotFoundError:
+        return ()
+    try:
+        bank = os.stat(os_path(config.fxbank_dir / "index.json")).st_mtime_ns
+    except FileNotFoundError:
+        bank = 0
+    return (hash(tuple(plans)), bank) if plans else ()
+
+
+def refresh(config: Config | None = None) -> bool:
+    """Called by the background library or planning worker after a change. config: if not what .env says.
 
     Returns once a snapshot that was begun after this call is in place. Calls that wait for the same build
     share the next one. When building fails, the previous snapshot stays: replay checks the sound anyway.
+    False: that happened, or something was locked and left out, so it is worth trying again.
     """
-    global _asked, _book, _covered
+    global _asked, _book, _complete, _covered
     with _asking:
         _asked += 1
         mine = _asked
     with _writers:
         if _covered >= mine:
-            return
+            return _complete
         with _asking:
             upto = _asked
         try:
-            fresh = Book(load_config(), _hashes)
+            fresh = Book(config or load_config(), _hashes)
             fresh.refresh()
         except Exception:
             log.exception("Cannot refresh planned mixes, keeping the last ones")
+            _complete = False
         else:
-            _book = fresh
+            _book, _complete = fresh, not fresh.locked
         _covered = upto
+        return _complete
 
 
-def warm() -> None:
+def warm(config: Config | None = None) -> bool:
     """Build the first snapshot on a background thread at startup."""
-    refresh()
+    return refresh(config)
 
 
 def best_recipe(

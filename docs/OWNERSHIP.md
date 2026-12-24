@@ -20,7 +20,10 @@ A job edits only its paths, plus new files in `docs/handoff/` and `docs/contract
 | V Better voices (wave 2, asked for on Dec 23) | `tools/separator/`, `engine/dj/analysis/voices.py`, `engine/tests/analysis/test_voices.py` |
 | J AI layer (wave 3) | `engine/dj/ai/` except `fxbank/`, `engine/tests/ai/` except `fxbank/`, `tools/acestep/` |
 | K Packaging (wave 3) | `build/`, `app/electron-builder.yml`, `engine/dj.spec` |
+| listen: Listening lab (Astra, Dec 24) | `tools/listen/`, `docs/handoff/listen.md` |
+| port: Port hand-made moves (Astra, Dec 24) | `engine/dj/engine/transitions/wild/`, `engine/tests/engine/wild/`, `docs/handoff/port.md`, `docs/contract-requests/port.md` |
 
 Wave 2 note: job H takes `fx/` and `transitions/wild/` from B, and `analysis/stems.py` from A, after both are merged; A and B no longer edit those paths.
+Job port takes `transitions/wild/` and `tests/engine/wild/` from H (merged at a8b4f20); it does not run while another job edits them.
 `tools/sa3/` and `tools/acestep/` are the lead's while prompts/AI-SETUP.md runs; jobs L and J take them over when they start.
 Shared dependency changes, schema changes or a path outside your list: write `docs/contract-requests/<job>.md` and carry on with a stub.

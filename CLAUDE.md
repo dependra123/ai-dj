@@ -22,3 +22,10 @@ Windows desktop app that mixes my own rap files like an open-format club DJ, wit
 
 ## Testing
 Render transitions to WAV and listen. Log every mix decision with its reason. Visual checks against `docs/visualizer-reference.png`. Gates in `prompts/QA.md`.
+
+## Saving tokens
+- Read `docs/MAP.md` first. Don't re-read a file you already read this session unless it changed.
+- Use Grep to find lines, then read only that range, not whole files.
+- Pipe long command output through `tail -50`, or save logs to files and summarize.
+- Use an Explore subagent for wide searches so results stay out of the main chat.
+- At the end of each task, update `docs/HANDOFF.md` in 10 lines or fewer.

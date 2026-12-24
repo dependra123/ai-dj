@@ -111,8 +111,13 @@ def load(config: Config, from_id: str, to_id: str) -> PairPlan | None:
         return None
 
 
-def kept_recipes(config: Config) -> Iterator[tuple[tuple[str, str], MixRecipe]]:
-    """One bad recipe shouldn't hide the remaining good choices or require parsing trial models."""
+def kept_recipes(
+    config: Config, locked: list[str] | None = None
+) -> Iterator[tuple[tuple[str, str], MixRecipe]]:  # fmt: skip
+    """One bad recipe shouldn't hide the remaining good choices or require parsing trial models.
+
+    locked: gets the files that couldn't be read just now.
+    """
     log = logging.getLogger("dj.mixplan")
     for path in (folder(config) / "pairs").glob("*-*.json"):
         try:
@@ -123,6 +128,8 @@ def kept_recipes(config: Config) -> Iterator[tuple[tuple[str, str], MixRecipe]]:
             if path.stem != "-".join(pair) or not isinstance(plan["kept"], list):
                 raise ValueError("invalid pair")
         except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+            if locked is not None and isinstance(error, OSError):
+                locked.append(path.name)
             log.warning("Skipping %s (%s)", path.name, type(error).__name__)
             continue
         for item in plan["kept"]:

@@ -152,6 +152,14 @@ class Mixer:
             self.segments = (*keep, blend, after)
             return after
 
+    def withdraw(self, blend: Blend) -> bool:
+        """Take a waiting transition off again, so the song before it plays on. False if it's too late."""
+        with self._lock:
+            if blend not in self.segments or blend.at <= self.cursor:
+                return False
+            self.segments = self.segments[: self.segments.index(blend)]
+            return True
+
     def replace_song(self, song: Song) -> None:
         """Same audio, new grid (after a nudge). Rendered transitions keep the old one."""
         with self._lock:

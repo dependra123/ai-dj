@@ -831,3 +831,110 @@ assert count == 1 and found.kept, found.tried[0].failed
     best.warm()
     chosen = best.best_recipe(*pair, 3, [])
     assert chosen.transition == "tempo_jump" and not chosen.clips and chosen.versions["bank"] == "none"
+
+
+def test_preview_is_the_plan_that_replay_renders(made):
+    shelf, found = made
+    for one in found.kept:
+        old, new = shelf.song(one.from_id), shelf.song(one.to_id)
+        played = recipe.replay(one, old, new, shelf.stems)
+        assert recipe.preview(one, old, new) == (played.ctx, played.made.plan)
+        with pytest.raises(recipe.DoesNotFit):
+            recipe.preview(one, new, old)
+
+
+def test_the_stamp_changes_with_plans_and_bank_only(shelf, made):
+    from dj.files import os_path
+
+    config = shelf.config
+    assert best.stamp(config) == ()  # nothing planned: nothing to read
+    store.save(config, made[1])
+    one = best.stamp(config)
+    assert one and best.stamp(config) == one
+    path = store.pair_path(config, made[1].from_id, made[1].to_id)
+    os.utime(os_path(path), ns=(1, 1))
+    assert best.stamp(config) != one
+
+
+def test_refresh_reads_the_folder_it_is_given(snapshot, tmp_path):
+    pair = snapshot.from_id, snapshot.to_id
+    best.refresh(replace(load_config(), library=tmp_path))  # an empty folder
+    assert best.best_recipe(*pair, 0, []) is None
+    best.refresh(load_config())
+    assert best.best_recipe(*pair, 0, [])
+
+
+@pytest.mark.parametrize("trick", [False, True])
+def test_the_live_engine_plays_what_was_planned(snapshot, world, monkeypatch, trick):
+    """From the pair's file to the timeline, with stems, words and the real dial."""
+    from dj.brain import ChaosDial
+    from dj.engine import live, planner
+
+    monkeypatch.setattr(live, "PLANNED_PREP_S", 5.0)
+    best.warm()
+    config = load_config()
+    shelf = FolderTracks(config.library)
+    engine = live.Engine(config, tracks=shelf, chaos=ChaosDial(), output="null", seed=1)
+    engine._art = lambda track: (None, None, False)
+    monkeypatch.setattr(engine, "_schedule", lambda *_: None)
+    monkeypatch.setattr(engine, "_announce", lambda *_: None)
+    ids = {r.id: r for r in snapshot.kept}
+    for tid in (snapshot.from_id, snapshot.to_id):
+        engine.queue(tid, "end")
+    if trick:
+        engine.go_crazy()
+    engine.play()
+    engine._step(engine._stop)
+    engine._step(engine._stop)
+    blend = engine._next.blend
+    one = next(r for r in ids.values() if r.audio_hash == recipe.audio_hash(blend.made))
+    assert (one.tier != "clean") == trick and blend.name == one.transition
+    assert not engine._unfit and planner.last_trick([blend.name]) == (blend.name if trick else None)
+    assert engine._next.planned.in_at_s == pytest.approx(one.settings["mix"]["entry_s"], abs=1e-6)
+
+
+def test_a_refresh_says_when_something_was_locked(snapshot, monkeypatch):
+    """A song, its measurements or a pair's file: left out now, so it has to be tried again."""
+    pair = snapshot.from_id, snapshot.to_id
+    assert best.refresh() is True
+    real, path = versions.content, store.pair_path(load_config(), *pair)
+
+    def locked(file):
+        if file.name == "lyrics.json":
+            raise PermissionError(13, "in use")
+        return real(file)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(versions, "content", locked)
+        patch.setattr(best, "_hashes", {})
+        assert best.refresh() is False and best.best_recipe(*pair, 0, []) is None
+    assert best.refresh() is True and best.best_recipe(*pair, 0, [])
+    opened = open
+
+    def busy(file, *args, **how):
+        if str(file).endswith(path.name):
+            raise PermissionError(13, "in use")
+        return opened(file, *args, **how)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("builtins.open", busy)
+        assert best.refresh() is False
+    with monkeypatch.context() as patch:
+        patch.setattr(best.Book, "refresh", lambda _: 1 / 0)
+        assert best.refresh() is False
+    # A song that was never measured isn't locked.
+    assert best.refresh() is True
+
+
+def test_a_song_whose_file_is_locked_counts_too(snapshot, monkeypatch):
+    from dj.engine import tracks
+
+    real = tracks.track_id
+
+    def locked(path):
+        if path.stem == "song 0":
+            raise PermissionError(13, "in use")
+        return real(path)
+
+    monkeypatch.setattr(tracks, "track_id", locked)
+    assert best.refresh() is False

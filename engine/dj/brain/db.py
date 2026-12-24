@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from dj.brain.backup import daily_backup
+
 # One entry per schema version. Never edit a released entry: append a new one.
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     (
@@ -70,6 +72,7 @@ def _migrate(db: sqlite3.Connection) -> None:
 def connect(db_path: Path) -> Iterator[sqlite3.Connection]:
     """A fresh connection per operation, so any thread may call. Commits unless the block raises."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    daily_backup(db_path)
     db = sqlite3.connect(db_path, timeout=30)
     try:
         db.row_factory = sqlite3.Row

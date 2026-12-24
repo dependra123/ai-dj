@@ -1,3 +1,30 @@
+# Morning, Dec 24
+
+## Read first
+- A review agent's test run overwrote your real app database (`dj.db`). I rebuilt it: all 61 songs, analysis and split vocals are back. Imported playlists, play history, requests and the decision log that were in it are gone. The damaged file is kept as `dj.db.broken-20261224`.
+
+## Done, merged and published (8/8 checks each; main rechecked 8/8 with all of it)
+- Planned mixes, favourites, lyric tagging with Gemini, better voices that start by themselves after 5 quiet minutes.
+- 29 new songs are in `test_audio`, track numbers removed from all names (`logs\song_renames.txt`). Better voices on 60 of 61; Yeah! keeps the old split (new voice drops out at 232 s).
+- All 61 songs tagged; only 4 lyric pairings came back (`logs\pairings_top.txt`). Nothing uses them yet.
+- Planning mixes between all songs is running (about a day; `logs\plan_mixes.log`).
+
+## Built, waiting for your OK
+- Smoke visualizer (`job/smoke`): 180 fps. A review found 8 small bugs, including the rectangle under the verse line; all fixed (lint, types, 159 tests; full check not rerun). Screenshots in `.worktrees\smoke\docs\handoff\smoke\`.
+- Listening lab (`job/listen`): 8/8. Not independently reviewed (the reviewer may not read `tools/`), not tried on your samples.
+- Ported moves (`job/port`): 5 of 7 render, all 5 break mix rules; 2 need a rule loosened. See `.worktrees\port\docs\handoff\port.md`.
+- Small safety branches: `idea/test-db-guard` (8/8), `idea/db-backup`, `idea/weak-ends-log` (their tests pass; no full check).
+
+## Needs you
+- OK or changes for each branch above. Lyrics branch `job/lyrics-viz` is still unmerged.
+- Port: keep rules as they are (moves stay off), or say which to revisit after listening.
+- Listen to the older items below.
+- Record button, AI bridges and installer are not started (the last two need installs).
+- You pasted the Gemini key into chat: replace it when convenient.
+- One agent listed file names in the separator models folder, which your settings mark as not to be read. It opened nothing.
+
+---
+
 # Morning list (night of Dec 23, 2026)
 
 ## Done

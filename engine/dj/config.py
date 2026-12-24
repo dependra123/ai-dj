@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,6 +68,16 @@ def to_path(value: str) -> Path | None:
     return Path(os.path.abspath(REPO_DIR / path))
 
 
+def _default_data_dir(local: Path) -> Path:
+    """The user's data folder, but never under pytest: a test or probe that lost its isolation gets a scratch
+    folder instead. Kept in the environment so worker processes use the same one."""
+    if "pytest" not in sys.modules:
+        return local / "ai-dj"
+    scratch = tempfile.mkdtemp(prefix="dj-test-")
+    os.environ["DJ_DATA_DIR"] = scratch
+    return Path(scratch)
+
+
 def load_config() -> Config:
     """Read settings now. A real environment variable wins over engine/.env."""
     file_values = _read_env_file(env_file())
@@ -78,7 +90,7 @@ def load_config() -> Config:
     return Config(
         library=setting("DJ_LIBRARY"),
         test_audio=setting("DJ_TEST_AUDIO"),
-        data_dir=setting("DJ_DATA_DIR") or local / "ai-dj",
+        data_dir=setting("DJ_DATA_DIR") or _default_data_dir(local),
         out_dir=REPO_DIR / "out",
         sa3_python=setting("DJ_SA3_PYTHON"),
         separator_python=setting("DJ_SEPARATOR_PYTHON"),

@@ -990,7 +990,7 @@ def _supervise(
             )
             try:
                 while worker.poll() is None:
-                    if stop.wait(POLL) or not is_idle():
+                    if stop.wait(0.025) or not is_idle():
                         return None
                 ended = True
                 if worker.returncode:
@@ -1013,15 +1013,13 @@ def _supervise(
             _update(lambda state: state["owner"] == name and state.update(running=None))
 
 
-def _card_wait() -> float | None:
-    """Seconds without music before the card is used. None, the default, leaves the card alone:
-    the app can't tell whether a game is running on it."""
-    value = load_config().voices_card_wait_s
+def _card_wait() -> float:
+    """Quiet seconds before starting an automatic pass."""
     try:
-        wait = float(value or "nan")
+        wait = float(load_config().voices_card_wait_s or "300")
     except ValueError:
-        return None
-    return max(0.0, wait) if math.isfinite(wait) else None
+        return 300.0
+    return wait if math.isfinite(wait) and wait >= 0 else 300.0
 
 
 def run_when_idle(is_idle: Callable[[], bool], stop: threading.Event) -> None:
@@ -1029,20 +1027,21 @@ def run_when_idle(is_idle: Callable[[], bool], stop: threading.Event) -> None:
     rest = card_rest = REST
     quiet_since: float | None = None
     next_pass = upgrades_from = 0.0
+    if getattr(sys, "frozen", False) or not available():
+        log.warning("Automatic voices unavailable: packaged build or missing separator script or interpreter")
+        return
     while not stop.is_set():
         try:
-            if not available() or getattr(sys, "frozen", False):
-                return
             now = time.monotonic()
             if not is_idle():
                 quiet_since = None
             else:
-                quiet_since = now if quiet_since is None else quiet_since
+                if quiet_since is None:
+                    quiet_since = now
+                    next_pass = max(next_pass, now + _card_wait())
                 if now >= next_pass:
-                    wait = _card_wait()
-                    card_in = max(0.0, (wait or 0.0) - (now - quiet_since))
-                    quick_only = wait is None or now < upgrades_from
-                    code = _supervise(is_idle, stop, card_in, quick_only)
+                    quick_only = now < upgrades_from
+                    code = _supervise(is_idle, stop, 0.0, quick_only)
                     if code is None:
                         quiet_since = None
                     elif code == NO_CARD:  # only upgrades need the card: new songs are still split
@@ -1102,6 +1101,50 @@ def _doubt(state: dict[str, Any], key: str, tid: str, name: str, why: str) -> No
     state["failed"][key] = dict(n=count, until=at + LONGEST_SONG_REST, died=False, at=now)
 
 
+def _cached_model_file(repo: str, filename: str) -> bool:
+    home = Path(os.getenv("HF_HOME", Path(os.getenv("XDG_CACHE_HOME", "~/.cache")) / "huggingface"))
+    cache = Path(os.getenv("HF_HUB_CACHE", home / "hub")).expanduser()
+    try:
+        from huggingface_hub import try_to_load_from_cache
+    except ImportError:
+        root = cache / ("models--" + repo.replace("/", "--"))
+        try:
+            revision = (root / "refs" / "main").read_text().strip()
+        except OSError:
+            return False
+        return (root / "snapshots" / revision / filename).is_file()
+    return isinstance(try_to_load_from_cache(repo, filename, cache_dir=str(cache)), str)
+
+
+def _missing_model(*, upgrading: bool = True) -> str | None:
+    """Check the local caches needed for this worker job."""
+    repo = "adefossez/HTDemucs"
+    for filename in ("955717e8.safetensors", "htdemucs.yaml"):
+        if not _cached_model_file(repo, filename):
+            import torch
+
+            checkpoint = Path(torch.hub.get_dir()) / "checkpoints" / "955717e8-8726e21a.th"
+            if not checkpoint.is_file():
+                return f"{repo}/{filename} or {checkpoint}"
+            break
+
+    if not upgrading:
+        return None
+
+    checkpoint = _home() / "models-dml" / MODEL
+    for path in (checkpoint, checkpoint.with_suffix(".yaml")):
+        if not path.is_file():
+            return str(path)
+
+    from dj.analysis import lyrics
+
+    repo = f"Systran/faster-whisper-{lyrics.MODEL}"
+    for filename in ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt"):
+        if not _cached_model_file(repo, filename):
+            return f"{repo}/{filename}"
+    return None
+
+
 def _queue_up(*, idle: bool, one: bool, quick_only: bool) -> int:
     global _working
     state = _state()
@@ -1133,6 +1176,10 @@ def _queue_up(*, idle: bool, one: bool, quick_only: bool) -> int:
         if not ready:
             break
         _, _, upgrading, _, key, tid, path = min(ready)
+        if idle and _server is not None:
+            if missing := _missing_model(upgrading=upgrading):
+                log.warning("Skipping automatic voices: missing local model %s", missing)
+                return 0
         tried.add(key)
         print(f"{'Upgrading' if upgrading else 'Splitting'} {tid} {path.name}", flush=True)
         error: Exception | None = None

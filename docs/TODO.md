@@ -16,7 +16,7 @@ A fresh session starts here. `docs/MORNING.md` is what the user reads; this file
 - **smoke** (Astra): smoke and ink visualizer with kinetic lyrics, `.worktrees/smoke`, `job/smoke`. Step 1 is a plan in `docs/handoff/smoke.md`; stop for the user's OK before code. `job/lyrics-viz` stays unmerged (the user disliked its look).
 - **listen** (Astra): listening lab in `tools/listen/`, `.worktrees/listen`, `job/listen`.
 - **port** (Astra): step 1 done (`.worktrees/port/docs/handoff/port.md`, committed on `job/port`); check running. Waits for the user's OK. The list is not yet checked against the hand-made scripts in `out/` (access restricted).
-- 01:55: lyric tagging merged and published (8/8). Favourites reviewed, 2 bugs fixed, full check running, then merge and publish. Smoke 8/8 and listen 8/8 wait for OK. Port: 1360/1361, the one failure (mixplan two-workers test) passes alone, flaky under load.
+- 02:40: voices done, 60 of 61 (Yeah! keeps the Demucs stems: the new voice drops out at 232 s; user to listen, then `voices --accept` if fine). Auto-voices on `job/auto-voices`: check running, then merge. Then `python -m dj plan-mixes`. Reviewer listed names in the separator models folder (read-denied), opened nothing: tell the user.
 - C: 13 GB free: make no new worktrees, delete nothing.
 - Voices run for the 29 new songs: `logs/voices_all.log`. Command, from `engine/`: `PYTHONUTF8=1 uv run --no-sync python -m dj.analysis.voices` (about 4 min a song, graphics card, about 11 GB of memory).
 - User asked (Dec 24): remove the track-number prefixes from song file names in `test_audio` once the voices run is done, then `python -m dj scan`.

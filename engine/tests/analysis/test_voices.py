@@ -305,7 +305,62 @@ def test_tool_verified_bytes_gain_length_and_resume(song, monkeypatch):
     assert rate == RATE and not list(song.cached.parent.glob("*.part"))
 
 
-def test_music_stops_worker_and_separator(song, monkeypatch):
+@pytest.fixture
+def model_cache(song, tmp_path, monkeypatch):
+    monkeypatch.setenv("HF_HOME", str(tmp_path))
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    monkeypatch.setenv("TORCH_HOME", str(tmp_path / "torch"))
+
+    def snapshot(repo, files):
+        root = tmp_path / "hub" / ("models--" + repo.replace("/", "--"))
+        (root / "refs").mkdir(parents=True)
+        (root / "refs" / "main").write_text("abc")
+        folder = root / "snapshots" / "abc"
+        folder.mkdir(parents=True)
+        for name in files:
+            (folder / name).touch()
+        return folder
+
+    demucs = snapshot("adefossez/HTDemucs", ["955717e8.safetensors", "htdemucs.yaml"])
+    whisper = snapshot(f"Systran/faster-whisper-{lyrics.MODEL}",
+                       ["model.bin", "config.json", "tokenizer.json", "vocabulary.txt"])
+    weights = voices._home() / "models-dml" / voices.MODEL
+    weights.parent.mkdir(parents=True, exist_ok=True)
+    weights.touch()
+    weights.with_suffix(".yaml").touch()
+    return demucs, whisper, weights
+
+
+@pytest.mark.parametrize("name", ["955717e8.safetensors", "htdemucs.yaml"])
+def test_model_cache_demucs(model_cache, tmp_path, monkeypatch, name):
+    demucs, _, _ = model_cache
+    assert voices._missing_model() is None
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "other"))
+    assert voices._missing_model(upgrading=False) is None
+    (demucs / name).unlink()
+    assert name in voices._missing_model(upgrading=False)
+    folder = tmp_path / "torch" / "hub" / "checkpoints"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "955717e8-8726e21a.th").touch()
+    assert voices._missing_model() is None
+
+
+def test_model_cache_quick_then_upgrade(model_cache, song, monkeypatch):
+    _, whisper, weights = model_cache
+    log, *_ = library(song, monkeypatch, quick=[1], upgrades=[2])
+    monkeypatch.setattr(voices, "_server", os.getpid())
+    for path in (weights, weights.with_suffix(".yaml"), whisper / "model.bin"):
+        path.unlink()
+        assert voices._missing_model(upgrading=False) is None
+        assert path.name in voices._missing_model()
+        if path == weights:
+            voices._work(idle=True, one=False)
+            assert log == ["q1"]
+        path.touch()
+
+
+def test_music_stops_worker_and_separator(song, monkeypatch, model_cache):
     # Run the real worker entry point and job object, substituting only the GPU script.
     monkeypatch.setenv("ANSWER", "sleep")
     monkeypatch.setenv("DJ_VOICES_CARD_WAIT_S", "0")
@@ -817,19 +872,23 @@ def test_a_song_that_kills_the_worker_does_not_slow_the_rest(song, monkeypatch):
 
 
 def test_card_waits_for_a_quiet_stretch(song, monkeypatch):
-    passes = drive(monkeypatch, [0], card_wait="300")
-    assert passes[0][1] == pytest.approx(300, abs=2)
-    assert passes[1][1] == pytest.approx(240, abs=3)
-    passes = drive(monkeypatch, [0], music=lambda now: 20 < now < 30)
-    assert passes[1][1] == pytest.approx(270, abs=3)  # counted again from when the music stopped
-    assert drive(monkeypatch, [], card_wait="0")[0][1] == 0
-    assert not any(quick_only for _, _, quick_only in passes)
+    assert drive(monkeypatch, [0]) == [(300, 0, False), (360, 0, False)]
+    assert drive(monkeypatch, [], music=lambda now: 20 < now < 30) == [(330, 0, False)]
+    assert drive(monkeypatch, [], card_wait="0") == [(0, 0, False)]
+    assert drive(monkeypatch, [None])[1][0] == 601
 
 
-@pytest.mark.parametrize("unset", ["", "junk", "nan", "inf"])
-def test_card_is_left_alone_until_it_is_allowed(song, monkeypatch, unset):
-    """The app can't see a game on the card, so only the quick splits run by themselves."""
-    assert [quick_only for _, _, quick_only in drive(monkeypatch, [0, 0], card_wait=unset)] == [True] * 3
+@pytest.mark.parametrize("unset", ["", "junk", "nan", "inf", "-1"])
+def test_default_quiet_time(song, monkeypatch, unset):
+    assert drive(monkeypatch, [], card_wait=unset) == [(300, 0, False)]
+
+
+def test_missing_local_model_skips_pass(song, monkeypatch, caplog):
+    calls, _, _, _ = library(song, monkeypatch, upgrades=[1])
+    monkeypatch.setattr(voices, "_server", 123)
+    assert voices._work(idle=True, one=False) == 0
+    assert not calls and voices.MODEL in caplog.text
+    assert not voices._state()["failed"]
 
 
 def test_supervisor_survives_errors(song, monkeypatch):
@@ -842,6 +901,7 @@ def test_supervisor_survives_errors(song, monkeypatch):
             stop.set()
         raise OSError("no more processes")
 
+    monkeypatch.setenv("DJ_VOICES_CARD_WAIT_S", "0")
     monkeypatch.setattr(voices, "REST", 0.0)
     monkeypatch.setattr(voices, "_supervise", supervise)
     voices.run_when_idle(lambda: True, stop)
@@ -867,7 +927,7 @@ def test_a_closed_app_is_not_the_songs_fault(song, monkeypatch, server, blamed):
     assert blamed or voices._state()["failed"] == {}
 
 
-def test_the_worker_notes_who_started_it(song, monkeypatch):
+def test_the_worker_notes_who_started_it(song, monkeypatch, model_cache):
     log, behaviour, _, names = library(song, monkeypatch, upgrades=[1])
     seen = {}
     behaviour["u1"] = lambda: seen.update(voices._state())

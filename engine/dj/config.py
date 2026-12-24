@@ -18,7 +18,7 @@ class Config:
     out_dir: Path
     sa3_python: Path | None = None  # the Stable Audio 3 environment, if not tools/sa3/.venv
     separator_python: Path | None = None  # the voice separator's, if not <data>/separator/venv-dml
-    voices_card_wait_s: str | None = None  # quiet seconds before the card is used; unset: never
+    voices_card_wait_s: str | None = None  # quiet seconds before the card is used; unset: 300 s
 
     @property
     def db_path(self) -> Path:

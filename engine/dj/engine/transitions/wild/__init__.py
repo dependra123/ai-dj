@@ -17,6 +17,8 @@ from dj.engine.transitions.wild.blends import (
     VocalHandover,
 )
 from dj.engine.transitions.wild.flips import DembowFlip, HouseFlip, JerseyFlip
+from dj.engine.transitions.wild.hand import Argument, CallAndResponse, TempoPivot
+from dj.engine.transitions.wild.sample16 import BeatJuggle, GearShift, SpokenTag, VoiceBridge
 from dj.engine.transitions.wild.tricks import (
     BackspinMove,
     BeatRepeat,
@@ -29,12 +31,17 @@ from dj.engine.transitions.wild.tricks import (
     VinylBrake,
 )
 
+PORTS: tuple[WildMove, ...] = (
+    CallAndResponse(), TempoPivot(), BeatJuggle(), VoiceBridge(), SpokenTag(), GearShift(), Argument(),
+)
+
 MOVES: tuple[WildMove, ...] = (
     # approved by ear
     AcapellaOverBeat(), VocalHandover(), LineTrade(), MelodyJoin(), TitleEcho(), BeatRepeat(), FakeDrop(),
     ReverseSwellMove(), TonePlay(), JerseyFlip(), DembowFlip(), HouseFlip(),
     # from the job's spec, not heard yet
     IntroLoop(), BackspinMove(), VinylBrake(), Stutter(), SameSongSwitch(), DoubleDrop(), TempoJump(),
+    *PORTS,
 )  # fmt: skip
 for _move in MOVES:
     register(_move)

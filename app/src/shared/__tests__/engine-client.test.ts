@@ -83,3 +83,50 @@ test('clock mapping uses the least delayed sample', () => {
   expect(client.audibleMs(now)).toBeCloseTo(now + 4960)
   expect(client.toPerformanceTime(now + 5000)).toBeCloseTo(now + 40)
 })
+
+const sung = (word: string, start_ms: number, extra: object = {}) => ({
+  type: 'lyric_word',
+  track_id: '0000000000000001',
+  line_id: 'a',
+  word,
+  start_ms,
+  end_ms: start_ms + 100,
+  title: false,
+  hook: false,
+  echo: false,
+  ...extra
+})
+
+test('lyric words are listed by start, once, and dropped on reset and disconnect', () => {
+  const client = new EngineClient(1234, 'tok')
+  client.connect()
+  let words: string[] = []
+  const stop = client.onLyrics((list) => (words = list.map((w) => w.word)))
+  last().send(sung('zumei', 800))
+  last().send(sung('brolt', 500))
+  last().send(sung('zumei', 800))
+  expect(words).toEqual(['brolt', 'zumei'])
+  last().send({ type: 'lyric_reset' })
+  expect(words).toEqual([])
+  last().send(sung('vask', 900))
+  last().close()
+  expect(words).toEqual([])
+  vi.advanceTimersByTime(250)
+  last().send(sung('vask', 900))
+  client.close()
+  expect(words).toEqual([])
+  stop()
+})
+
+test('words that ended long ago are forgotten as new ones arrive', () => {
+  const client = new EngineClient(1234, 'tok')
+  client.connect()
+  let words: string[] = []
+  client.onLyrics((list) => (words = list.map((w) => w.word)))
+  last().send({ type: 'clock', engine_ms: 0, output_latency_ms: 0 })
+  last().send(sung('old', 0))
+  vi.advanceTimersByTime(10_000)
+  last().send(sung('new', 10_000))
+  expect(words).toEqual(['new'])
+  client.close()
+})

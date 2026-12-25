@@ -135,6 +135,7 @@ class WildMove:
     min_bars = 4
     synced = False
     finishes_voice = True  # it finds its own breath to leave on, so the phrase start needn't be one
+    chops_words = False  # it repeats pieces of words on purpose, so those may be cut inside a word (cuts.py)
     enabled = True  # False: built, but waiting for the listener's yes
 
     def choose(
@@ -166,7 +167,8 @@ class WildMove:
         # Building must not need the lyrics: they may be gone or read differently when this is replayed.
         trial = self._builder(ctx, a, b, made)
         self._assemble(trial, made)
-        return {**made, "mute_from": trial.mute_from}
+        declared = {"chops_words": True} if self.chops_words and made["move"] == self.name else {}
+        return {**made, "mute_from": trial.mute_from, **declared}
 
     def replay(self, ctx: TransitionContext, settings: Settings) -> RenderPlan:
         """The same transition again from stored settings."""

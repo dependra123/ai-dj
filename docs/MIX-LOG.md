@@ -262,3 +262,190 @@ not reviewed again. No verdict from the listener yet, so every move is 👂.
 | Clap roll plus reverse cymbal ended nearly every section | Keep it for the big drops |
 
 A pivot works when 3 beats of one song last as long as 4 of the other (75 and 100, 78 and 104 BPM).
+
+## Recipe renders, first round (Dec 24, 2026)
+
+Renders of `job/recipes` 2f549ee in `logs/lab_recipes/`. Ratings and notes as exported, with the time in the clip. Not rated: Wordplay 2 and 3. The rules this gives are in `docs/MIX-FEEDBACK.md`, same date.
+
+| Clip | Rating and note |
+|---|---|
+| Acapella over beat 1 - Favorite Lie into Hot In Herre | 0:00 "this one is good but i cant here how it sounds fully because it starts in the transtion"; 0:19 love |
+| Acapella over beat 2 - Drop It Like It's Hot into Mood Swings | 0:01 love; 0:01 "same as the first acapella love it but cant here it fully it starts in the transtion" |
+| Acapella over beat 3 - The Motto into High Fashion (feat. Mustard) | 0:22 love; 0:23 "love this but again this does not show the full swap just starts in the transtion" |
+| Quick cut double drop 1 - Get Low into Not Like Us | 0:18 love; 0:18 love; 0:19 "love the first two beat switch cuts but the transtion lyrics was to sudden and not smooth" |
+| Quick cut double drop 2 - HUMBLE. into KEHLANI (Remix) (feat. Kehlani) | 0:10 love; 0:12 "is just a little to sudden"; 0:16 ok |
+| Quick cut double drop 3 - Mask Off into God's Plan | 0:28 love |
+| Rewind 1 - Favorite Lie into Hot In Herre | 0:16 "works really well"; 0:19 love |
+| Rewind 2 - Drop It Like It's Hot into Mood Swings | 0:20 bad; 0:21 "in this song i think the place you transition is bad the snooop spot would be better" |
+| Rewind 3 - The Motto into High Fashion (feat. Mustard) | 0:19 "were was the rewind"; 0:27 bad |
+| Teaser 1 - Get Low into Not Like Us | 0:09 bad |
+| Teaser 2 - HUMBLE. into KEHLANI (Remix) (feat. Kehlani) | 0:01 bad; 0:35 "this would be a better oplace to transtion but the transtion was still awful" |
+| Teaser 3 - Mask Off into God's Plan | 0:30 bad; 0:53 "theres no fucking transtion mabye if there was asctually somthing this might work on both the teased part and the actaull transtion but this is just awful" |
+| Theme callback 1 - Fkin' Problems into In My Feelings (calls back God's Plan) | 0:16 bad; 0:17 bad; 0:20 bad; 0:21 "this is awful"; 0:22 bad |
+| Theme callback 2 - Yeah! into Die Hard (calls back In My Feelings) | 0:14 bad; 0:14 love; 0:15 "she said to kiki do you love was perfect this is what i wanted the word play to be like"; 0:15 love; 0:18 bad; 0:18 "so sudden is very jarring does not work mavye do another transtion on top of this from in my feeligns to die hard" |
+| Wordplay 1 - God's Plan into In My Feelings | 0:13 "i might be better to to she said (god plan) -> do you love me (in my feelings) but transtion was awful"; 0:20 bad |
+| Wordplay 4 - Hot In Herre into Just A Lil Bit | 0:08 "better if (hot in herre) its getting hot in here so -> clothes off ass up (just a lil bit) better transtion still awful transtioning" |
+| Wordplay 5 - X Gon' Give It To Ya into Ballin’ | 0:00 bad |
+| Wordplay 6 - The Motto into Money Trees | 0:17 bad |
+
+## The five fixed rules moves (Dec 24, 2026, evening)
+
+Renders of `job/rules` ff0b17e in `logs/lab_rate2/`. Export: `feedback (6).json`.
+
+| Clip | Rating | Note (the user's words, time in the clip) | Next |
+|---|---|---|---|
+| POWER into Stronger (tempo pivot) | love | | keep as it is |
+| Drop It Like It's Hot into Gold Digger (call and response) | love | | keep as it is |
+| Get Low into Yeah (voice bridge) | ok | 0:25 "find a better spot in the lyric to swap the lyrics but the beat was fine transtion" | other lyric spot, same beat |
+| Hot In Herre into Bodak Yellow (gear shift) | none | 0:24 "something to help finish the transtion would help right now the last bit is a little harsh the cut betwen the two songs" | soften the last cut |
+| Bodak Yellow into Bad and Boujee (spoken tag) | bad | 0:13 "find a better break in the music to swap this was fine but the place you did it was bad" | tag stays, other break |
+
+## The three moves fixed again (Dec 24, 2026, late evening)
+
+Renders of `job/rules-fixes` ef569ca in its `logs/lab_rate3/`. Export: `feedback (7).json`.
+
+| Clip | Rating | Note (the user's words, time in the clip) | Next |
+|---|---|---|---|
+| Hot In Herre into Bodak Yellow (gear shift) | love | 0:38 "awesome" | keep as it is |
+| Get Low into Yeah (voice bridge) | love | | keep; build the lyric spot into the move |
+| Bodak Yellow into Bad and Boujee (spoken tag) | ok | 0:25 "remove that first huhh in the metro booming tag its awkward in this senario" | cut the "huhh" before the tag |
+| Bodak Yellow into Bad and Boujee (spoken tag), without the "huhh" (fb2401a) | love | "yeahhhh man love it" (in chat, `feedback (8).json`) | keep as it is. All five rules moves are now loved |
+
+## New wordplay pairs on the v2 recipe (Dec 24, 2026, 22:01)
+
+Renders of `job/recipes` e581d9d in its `logs/wordplay_v2/`. Export: `feedback (9).json`.
+
+| Clip | Rating | Note (the user's words, time in the clip) | Next |
+|---|---|---|---|
+| #8 Yeah! into Die Hard | | 0:20 "theres a gap between the qustion and then the response its she said (silence) do you loveme do you trust me" | the reply has to follow "she said" at once |
+| #6 X Gon' Give It To Ya into The Motto | ok | 0:27 "the beat switch was awful" | keep the lines (rated ok), redo the switch |
+
+## Recipes v2, all 16 clips (Dec 24, 2026, 22:22)
+
+Renders of `job/recipes` e581d9d in its `logs/recipes_v2/`. Export: `feedback (10).json`. The beat side works; most complaints are about the voices.
+
+| Clip | Rating | Note (the user's words, time in the clip) | Next |
+|---|---|---|---|
+| Quick cut 1, Get Low into Not Like Us | love | | keep, golden |
+| Quick cut 2, HUMBLE. into KEHLANI | ok | 0:37 "transtion is good i just dont htink the songs go toghter" | move is fine, a pairing question |
+| Quick cut 3, Mask Off into God's Plan | love | | keep, golden |
+| Rewind 1, Favorite Lie into Hot In Herre | ok | | |
+| Rewind 2a, Drop It into Mood Swings (chant) | love | | keep, golden |
+| Rewind 2b, same pair (start of the verse) | ok | | 2a is the better spot |
+| Rewind 3, The Motto into High Fashion | ok | 0:20 "let it finish", the line is cut | let the line end before the spin |
+| Acapella 1, Favorite Lie into Hot In Herre | ok | 0:23 "lyrics transtion awful beat switch is fine mabye make a lil more smooth" | voice handover |
+| Acapella 2, Drop It into Mood Swings | bad | 0:23 "awful lyrics switch", 0:42 "perfect beat switch" | voice handover |
+| Acapella 3, The Motto into High Fashion | | 0:20 "once again beat transtion i love lyrics transtioning is awful you basicly cut drake off" | voice handover |
+| Teaser 1, Get Low into Not Like Us | love | | keep, golden |
+| Teaser 2, HUMBLE. into KEHLANI | bad | 0:51 "transtion was awful" | redo the real transition |
+| Teaser 3, Mask Off into God's Plan | ok | 1:01 "actual transtion could use some work" | redo the real transition |
+| Callback 2, Yeah! into Die Hard | bad | 0:22 "might just not be the right songs to meshtoghter drake voice doesnt match with ushers in yeah" | drop this pair for the callback |
+| Wordplay 1, God's Plan into In My Feelings | | 0:20 "why is there a gap between she said and kiki", 0:26 "just continue the song after the transition this might work in other cases but this does not work at all here" | no gap; the song goes on from the reply |
+| Wordplay 4, Hot In Herre into Just A Lil Bit | | 0:21 "match the voice a little better but this is fine", 0:24 "beat transtion sucks" | match the voice level, new beat change |
+
+## Voice bridge check: old against new vocal spot (Dec 24, 2026, 22:27)
+
+Renders in `.worktrees/rules-fixes/logs/lab_bridge/`. Export: `feedback (11).json`. Only the NEW versions were rated; the new line-finding stays on.
+
+| Pair (NEW spot) | Rating | Note (the user's words, time in the clip) | Next |
+|---|---|---|---|
+| 1 Ms. Jackson into Ballin' | love | | keep; the live gate refuses it for peaks: fix the level |
+| 2 X Gon' Give It To Ya into No Role Modelz | | 0:38 "you couldve just continues the transtion from here but you went back to gon give it to ya beat and it ruined it" | once the new beat has taken over, don't go back |
+| 3 Drop It Like It's Hot into Ballin' | love | | keep; the same peaks |
+| 4 In Da Club into High Fashion | | 0:32 "is so sudden here addding the high fashion beat" | bring the new beat in gradually |
+
+## Phone ratings, all six sets (Dec 25, 2026, 11:28)
+
+Export: `logs/phone_feedback/feedback.json`. Map check and voice bridge check 2 were blind; the map or version is filled in from their keys after rating. Not rated: KEHLANI clicks (both).
+
+| Set | Clip | Was | Rating | Note (the user's words, time in the clip) |
+|---|---|---|---|---|
+| Wordplay v3 | 1 Wordplay #8 - Yeah! into Die Hard |  | ok |  |
+| Wordplay v3 | 2 Wordplay #6 - X Gon' Give It To Ya into The Motto |  | ok |  |
+| Wordplay v3 | 3 Wordplay 1 - God's Plan into In My Feelings |  | bad |  |
+| Wordplay v3 | 4 Wordplay 4 - Hot In Herre into Just A Lil Bit |  | bad |  |
+| Wordplay v3 | 5 Wordplay #4 - The Motto into Mood Swings (new) |  | bad |  |
+| Voice bridge check 2 | 1 Bad and Boujee into Don Toliver, Tame Impala, FKA Twigs - VO - X | new spot | love |  |
+| Voice bridge check 2 | 1 Bad and Boujee into Don Toliver, Tame Impala, FKA Twigs - VO - Y | old spot | love |  |
+| Voice bridge check 2 | 2 A$AP Rocky, Skepta - Praise The Lord (Da into HIGHEST IN THE ROOM - X | old spot | ok |  |
+| Voice bridge check 2 | 2 A$AP Rocky, Skepta - Praise The Lord (Da into HIGHEST IN THE ROOM - Y | new spot | love | 0:32 "Giaturs were very suddenly added" |
+| Voice bridge check 2 | 3 Superhero (Heroes & Villains) into Money Trees - X | old spot | bad |  |
+| Voice bridge check 2 | 3 Superhero (Heroes & Villains) into Money Trees - Y | new spot | bad | 0:27 "Awful beat transition money trees just came in suddenly for nothing x an y" |
+| Voice bridge check 2 | 4 Drake - Hotline Bling into Old Town Road (Remix) - X | old spot | bad |  |
+| Voice bridge check 2 | 4 Drake - Hotline Bling into Old Town Road (Remix) - Y | new spot | bad | 0:47 "Beat transition just awful" |
+| Voice bridge fixes | 1 Ms. Jackson into Ballin |  | love |  |
+| Voice bridge fixes | 2 X Gon' Give It To Ya into No Role Modelz |  | love |  |
+| Voice bridge fixes | 3 Drop It Like It's Hot into Ballin |  | love |  |
+| Voice bridge fixes | 4 In Da Club into Roddy Ricch, Mustard - High Fashion (fea |  | ok |  |
+| Acapella, rewind, teaser v3 | Acapella over beat 1 - Favorite Lie into Hot In Herre |  | bad | 0:35 "Lyric transition so bad" |
+| Acapella, rewind, teaser v3 | Acapella over beat 2 - Drop It Like It's Hot into Mood Swings |  | love |  |
+| Map check: clicks | For The Night - Y | v1 | love |  |
+| Map check: clicks | For The Night - X | allin1 | ok |  |
+| Map check: clicks | goosebumps - X | allin1 | bad |  |
+| Map check: clicks | goosebumps - Y | v1 | love |  |
+| Map check: clicks | No Role Modelz - X | v1 | love |  |
+| Map check: clicks | No Role Modelz - Y | allin1 | love |  |
+| Map check: clicks | Superhero - X | allin1 | love |  |
+| Map check: clicks | Superhero - Y | v1 | bad |  |
+| Map check: hooks | FREAKED OUT - X | allin1 | love |  |
+| Map check: hooks | FREAKED OUT - Y | v2 | love |  |
+| Map check: hooks | FREAKED OUT - Z | v1 | love |  |
+| Map check: hooks | Hello - X | allin1 | ok | 0:01 "Missed the first line" |
+| Map check: hooks | Hello - Y | v1 | ok | 0:15 "Missed first line" |
+| Map check: hooks | Laugh Now Cry Later - X | allin1 | bad | 0:15 "Not really the hook" |
+| Map check: hooks | Laugh Now Cry Later - Y | v1 | ok | 0:15 "Started little late ended little early" |
+| Map check: hooks | Laugh Now Cry Later - Z | v2 | ok | 0:15 "Same as y" |
+| Map check: hooks | VOGUE (feat. Tame Impala & FKA Twigs) - X | allin1 | ok |  |
+| Map check: hooks | VOGUE (feat. Tame Impala & FKA Twigs) - Y | v1 | love |  |
+| Acapella, rewind, teaser v3 | Acapella over beat 3 - The Motto into High Fashion (feat. Mustard) |  | love |  |
+| Acapella, rewind, teaser v3 | Rewind 1 - Favorite Lie into Hot In Herre |  | love |  |
+| Acapella, rewind, teaser v3 | Rewind 2a - Drop It Like It's Hot into Mood Swings (the Snoop chant) |  | love |  |
+| Acapella, rewind, teaser v3 | Rewind 2b - Drop It Like It's Hot into Mood Swings (start of Snoop's verse) |  | bad |  |
+| Acapella, rewind, teaser v3 | Rewind 3 - The Motto into High Fashion (feat. Mustard) |  | ok | 0:35 "Stops the vibe and momentum" |
+| Acapella, rewind, teaser v3 | Teaser 1 - Get Low into Not Like Us |  | love |  |
+| Acapella, rewind, teaser v3 | Teaser 2 - HUMBLE. into KEHLANI (Remix) (feat. Kehlani) |  | love |  |
+| Acapella, rewind, teaser v3 | Teaser 3 - Mask Off into God's Plan |  | love |  |
+
+## Blind old against new: handoff, entries, 5 dB, Superhero (Dec 25, 2026, 13:06)
+
+Export: `logs/phone_feedback/feedback.json`. Which letter was which is filled in from the keys after rating.
+
+| Set | Clip | Was | Rating | Note (the user's words, time in the clip) |
+|---|---|---|---|---|
+| Acapella 1 | Acapella over beat 1 - Favorite Lie into Hot In Herre - X | old | bad |  |
+| Acapella 1 | Acapella over beat 1 - Favorite Lie into Hot In Herre - Y | new | bad |  |
+| Wordplay handoff | #4 - The Motto into Mood Swings - X | new | bad |  |
+| Wordplay handoff | #4 - The Motto into Mood Swings - Y | old | bad |  |
+| Wordplay handoff | #6 - X Gon' Give It To Ya into The Motto - X | old | love |  |
+| Wordplay handoff | #6 - X Gon' Give It To Ya into The Motto - Y | new | ok |  |
+| Wordplay handoff | #8 - Yeah! into Die Hard - X | old | bad | 0:32 "Voices just don’t mesh" |
+| Wordplay handoff | #8 - Yeah! into Die Hard - Y | new | ok | 0:34 "Work in voice matching a lil more" |
+| Wordplay handoff | Theme callback 2 - Yeah! into Die Hard (calls back In My Feelings) - X | old | bad |  |
+| Wordplay handoff | Theme callback 2 - Yeah! into Die Hard (calls back In My Feelings) - Y | new | bad | 0:26 "Maybe yeah into in my feelings would work but this all toghter don’t work" |
+| Wordplay handoff | Wordplay 1 - God's Plan into In My Feelings - X | old | ok | 0:28 "Cuts of gods plans “ she said “ at the end" |
+| Wordplay handoff | Wordplay 1 - God's Plan into In My Feelings - Y | new | ok |  |
+| Wordplay handoff | Wordplay 4 - Hot In Herre into Just A Lil Bit - X | new | love, bad | 0:42 "Beat transition is awful" |
+| Wordplay handoff | Wordplay 4 - Hot In Herre into Just A Lil Bit - Y | old |  | 0:52 "Same as 1 awful beat transition word transition is great love it" |
+| Entries fix | 3 Superhero (Heroes & Villains) into Money Trees - X | old | bad | 0:36 "Beat transition awful" |
+| Entries fix | 3 Superhero (Heroes & Villains) into Money Trees - Y | new |  | 0:46 "Cuts of words in the transtion" |
+| Entries fix | 4 Drake - Hotline Bling into Old Town Road (Remix) - X | new | bad | 0:51 "You just cut the beat there is no transtion" |
+| Entries fix | 4 Drake - Hotline Bling into Old Town Road (Remix) - Y | old | bad | 0:39 "Same as first" |
+| Entries fix | Rewind 2b - Drop It Like It's Hot into Mood Swings (start of Snoop's verse) - X | new | love | 0:29 "Is gud" |
+| Entries fix | Rewind 2b - Drop It Like It's Hot into Mood Swings (start of Snoop's verse) - Y | old | love | 0:27 "This way better" |
+| Voice bridge 5 dB | 1 Bad and Boujee into goosebumps - X | new (voice_bridge) | ok | 0:49 "Work on beat transtion" |
+| Voice bridge 5 dB | 1 Bad and Boujee into goosebumps - Y | old (echo_out) | love | 0:32 "I like this" |
+| Voice bridge 5 dB | 2 HUMBLE. into Mask Off - X | new (voice_bridge) | ok | 0:47 "Keep him singing though the transition he stops" |
+| Voice bridge 5 dB | 2 HUMBLE. into Mask Off - Y | old (echo_out) | bad |  |
+| Voice bridge 5 dB | 3 Pop Smoke, Lil Tjay - Mood Swings into Ms. Jackson - X | new (voice_bridge) | bad | 0:54 "Beat transition sucks use the basic transitions to aid in these more complex ones" |
+| Voice bridge 5 dB | 3 Pop Smoke, Lil Tjay - Mood Swings into Ms. Jackson - Y | old (filter_fade) | love |  |
+| Voice bridge 5 dB | 4 Passionfruit into Hot In Herre - X | new (voice_bridge) | bad | 0:26 "Once again beat transition use simple tricks to aid in these more complex transition it’s so sudden right now"; 0:28 "It’s just done in the middle of a line too" |
+| Voice bridge 5 dB | 4 Passionfruit into Hot In Herre - Y | old (echo_out) | ok | 0:39 "Works a little better here but still can tell a sudden shift" |
+| Superhero click check | Superhero - override | override | love |  |
+
+## Release decisions (user, Dec 25, 2026)
+
+- Superhero: allin1 beats as a per-song override (`scripts/superhero.py`: backup, then install).
+- Rewind 2b: both kept. Old = 2-beat spin over the end of the line (the default); new = 4-beat spin after the line ends (choice `after_line=1`).
+- Wordplay: new word handoff for Wordplay 4 and #8; old handoff for #6 and the rest.
+- Voice bridge peak limit stays 3 dB. Entries ramp and the acapella 1 change left out.
+- Status (user, Dec 25): all acapella recipes off (planner.DISABLED) until the handover is fixed; golden 5/5 with the 3 acapella skipped, full check passed, merged.

@@ -29,6 +29,7 @@ class Passed(BaseModel):
     opening_db: float
     fit: float
     off_plan_s: float
+    facts: dict[str, Any] | None = None  # rules.Facts. None: planned before there was an ear score
 
 
 class Tried(BaseModel):

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from dj.engine.fx import ChopBeats, SnareBuild
+import numpy as np
+
+from dj.engine.fx import ChopBeats, Groove, SnareBuild
 from dj.engine.fx.common import Late
 from dj.engine.grid import BAR
 from dj.engine.stretch import SPEEDS
@@ -194,6 +196,15 @@ class Builder:
             "b", at + self.feel, beats, bar, source="drums", fn=SnareBuild(), src_beats=float(BAR),
             gain=((at, 0.8), (land, 1.1)),
         )  # fmt: skip
+
+    def hats(self, at: float, until: float, bar: float, gain: float = 0.5) -> None:
+        """Light hats and claps over a stretch that would have holes between its hits, as in sample 16."""
+        for beat in np.arange(at, until, BAR).tolist():
+            self.add(
+                "a", beat, min(float(BAR), until - beat), bar, source="drums", src_beats=float(BAR),
+                fn=Groove("house", fill=False), gain=((beat, gain),),
+                sweeps=(Sweep("hpf", ((beat, 5000.0),)),),
+            )  # fmt: skip
 
     def tease(self, land: float, src: float, beats: float, stem: str = "other", level: float = 0.8) -> None:
         """The new song's melody fading up behind a filter, in time with the old one."""

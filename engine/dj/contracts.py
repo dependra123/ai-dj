@@ -374,6 +374,17 @@ class ErrorEvent(BaseModel):
     message: str
 
 
+class LyricResetEvent(BaseModel):
+    """
+    Drop every lyric_word held so far. Current and upcoming lines follow again.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    type: Literal['lyric_reset']
+
+
 class TrackId(RootModel[str]):
     root: Annotated[
         str,
@@ -980,6 +991,33 @@ class QueueEvent(BaseModel):
     items: list[QueueItem]
 
 
+class LyricWordEvent(BaseModel):
+    """
+    One sung word that will be heard. A whole line is sent before its first word.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    type: Literal['lyric_word']
+    track_id: Annotated[
+        str,
+        Field(
+            description='First 16 hex of sha1(ascii decimal file size + first 1 MB + last 1 MB).',
+            pattern='^[0-9a-f]{16}$',
+        ),
+    ]
+    line_id: Annotated[str, Field(min_length=1)]
+    word: Annotated[str, Field(min_length=1)]
+    start_ms: Annotated[float, Field(ge=0.0)]
+    end_ms: Annotated[float, Field(ge=0.0)]
+    title: bool
+    hook: bool
+    echo: bool
+    punch: bool | None = None
+    repeat_index: Annotated[int | None, Field(ge=0)] = None
+
+
 class EngineEvent(
     RootModel[
         HelloEvent
@@ -992,6 +1030,8 @@ class EngineEvent(
         | QueueEvent
         | DecisionEvent
         | ErrorEvent
+        | LyricWordEvent
+        | LyricResetEvent
     ]
 ):
     root: Annotated[
@@ -1004,7 +1044,9 @@ class EngineEvent(
         | FxEvent
         | QueueEvent
         | DecisionEvent
-        | ErrorEvent,
+        | ErrorEvent
+        | LyricWordEvent
+        | LyricResetEvent,
         Field(discriminator='type'),
     ]
 

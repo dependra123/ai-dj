@@ -991,6 +991,77 @@
       ],
       "additionalProperties": false
     },
+    "LyricWordEvent": {
+      "type": "object",
+      "description": "One sung word that will be heard. A whole line is sent before its first word.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "lyric_word"
+        },
+        "track_id": {
+          "$ref": "track.schema.json#/$defs/TrackId"
+        },
+        "line_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "word": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "title": {
+          "type": "boolean"
+        },
+        "hook": {
+          "type": "boolean"
+        },
+        "echo": {
+          "type": "boolean"
+        },
+        "punch": {
+          "type": "boolean"
+        },
+        "repeat_index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type",
+        "track_id",
+        "line_id",
+        "word",
+        "start_ms",
+        "end_ms",
+        "title",
+        "hook",
+        "echo"
+      ],
+      "additionalProperties": false
+    },
+    "LyricResetEvent": {
+      "type": "object",
+      "description": "Drop every lyric_word held so far. Current and upcoming lines follow again.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "lyric_reset"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
     "EngineEvent": {
       "oneOf": [
         {
@@ -1022,6 +1093,12 @@
         },
         {
           "$ref": "#/$defs/ErrorEvent"
+        },
+        {
+          "$ref": "#/$defs/LyricWordEvent"
+        },
+        {
+          "$ref": "#/$defs/LyricResetEvent"
         }
       ],
       "discriminator": {

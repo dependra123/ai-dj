@@ -17,7 +17,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from multiprocessing.connection import wait
 from multiprocessing.process import BaseProcess
 from pathlib import Path
@@ -31,6 +31,7 @@ from dj.contracts import Analysis, MixRecipe, Track
 from dj.engine import points
 from dj.engine.points import MIN_PLAY_S
 from dj.engine.tracks import Song, StemStore, cached_analysis, load_song
+from dj.engine.transitions.wild.rules import Facts
 from dj.mixplan import store, versions
 from dj.mixplan.checks import judge
 from dj.mixplan.recipe import clips_current, render, settings_of, to_recipe
@@ -171,6 +172,8 @@ def try_move(name: str, key: str, old: Song, new: Song, shelf: Shelf, used: dict
             passed.append(Passed(
                 recipe=recipe.model_copy(update={"checks": verdict.checks}), opening_db=verdict.opening_db,
                 fit=spot.choice.fit, off_plan_s=round(abs(out_s - due), 1),
+                # As it comes back from disk (tuples as lists), so a loaded plan equals the one just made.
+                facts=json.loads(json.dumps(asdict(verdict.facts))) if verdict.facts else None,
             ))  # fmt: skip
             if len(passed) >= ENOUGH or verdict.opening_db >= FULL_ENOUGH_DB:
                 break
@@ -183,7 +186,9 @@ def try_move(name: str, key: str, old: Song, new: Song, shelf: Shelf, used: dict
 
 def scored(mix: Passed, soonest_s: float) -> MixRecipe:
     """soonest_s: before this the old song has hardly played, so the live engine would rarely ask for it."""
-    score, why = quality(mix.recipe, mix.opening_db, mix.fit, mix.off_plan_s)
+    score, why = quality(
+        mix.recipe, mix.opening_db, mix.fit, mix.off_plan_s, Facts(**mix.facts) if mix.facts else None
+    )  # fmt: skip
     if mix.recipe.settings["mix"]["leaves_s"] < soonest_s:
         score, why = round(max(0.0, score - 0.3), 3), f"{why}, leaves the old song very early"
     return mix.recipe.model_copy(update={"score": score, "reason": f"{why}. {mix.recipe.reason}"})

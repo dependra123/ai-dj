@@ -344,8 +344,10 @@ setInterval(() => {
     frame += 1
     const source = telemetry[frame % telemetry.length]
     const at = Math.floor(frame / telemetry.length) * LOOP_MS + source.engine_ms
-    const event = { ...source, engine_ms: at, audible_at_ms: at + LATENCY_MS }
     const progress = source.transition?.progress ?? null
+    // 0 is deck A only, 1 is deck B only, whichever of them is playing.
+    const crossfade = liveDeck === 'a' ? (progress ?? 0) : 1 - (progress ?? 0)
+    const event = { ...source, crossfade, engine_ms: at, audible_at_ms: at + LATENCY_MS }
     const phase =
       progress !== null && lastTransition === null
         ? 'start'

@@ -7,7 +7,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from dj.contracts import MixRecipe
+from dj.engine.transitions.wild.rules import Facts
 from dj.mixplan.checks import OFF_GRID_MS, OVER_DB
+from dj.mixplan.ear import ear_score
 
 KEEP = 3
 # The listener said yes to these by ear (docs/MIX-FEEDBACK.md, "What works").
@@ -49,11 +51,13 @@ def _part(value: float, worst: float, best: float) -> float:
     return max(0.0, min(1.0, (value - worst) / (best - worst)))
 
 
-def quality(recipe: MixRecipe, opening_db: float, fit: float, off_plan_s: float) -> tuple[float, str]:
+def quality(recipe: MixRecipe, opening_db: float, fit: float, off_plan_s: float,
+            facts: Facts | None = None) -> tuple[float, str]:  # fmt: skip
     """(0..1, why), from the measurements only. Ratings come on top when recipes are kept.
 
-    opening_db: checks.opening_db. fit: the move's own opinion. off_plan_s: how far the way out is from where
-    the set builder would leave.
+    opening_db: checks.opening_db. fit: the move's own opinion. off_plan_s: how far the way out is from
+    where the set builder would leave. facts: for the ear score, which sets the base. Without them it is
+    the old 0.3.
     """
     values = {check.name: check.value or 0.0 for check in recipe.checks}
     opening = _part(opening_db, THIN_DB, FULL_DB)
@@ -61,8 +65,11 @@ def quality(recipe: MixRecipe, opening_db: float, fit: float, off_plan_s: float)
     room = 1 - min(1.0, max(0.0, values["clipping"]) / OVER_DB)
     gap = abs(recipe.settings["mix"]["out_bpm"] * recipe.settings["mix"]["fold"]
               / recipe.settings["mix"]["in_bpm"] - 1)  # fmt: skip
-    score = 0.3 + 0.25 * opening + 0.08 * grid + 0.04 * room
+    ear, heard = ear_score(known=facts) if facts else (1.0, "")
+    score = 0.3 * ear + 0.25 * opening + 0.08 * grid + 0.04 * room
     notes = [f"opening {opening_db:+.1f} dB", f"hits {values['off_grid']:+.0f} ms"]
+    if heard:
+        notes.append(f"ear {ear:.2f}: {heard}")
     if recipe.tier != "clean":
         score += 0.12 * fit
         notes.append(f"fit {fit:.2f}")

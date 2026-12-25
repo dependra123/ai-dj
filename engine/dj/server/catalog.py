@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ValidationError
 
@@ -86,6 +86,10 @@ def _cached[Cached: BaseModel](track_id: str, name: str, model: type[Cached]) ->
         version = getattr(analysis, "ANALYSIS_VERSION", None)
         if version is not None and cached.version != version:
             return None
+    if isinstance(cached, Analysis):
+        from dj.analysis import override
+
+        return cast(Cached, override.apply(load_config().track_cache(track_id), cached))
     return cached
 
 

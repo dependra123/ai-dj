@@ -9,7 +9,8 @@ Windows desktop app that mixes my own rap files like an open-format club DJ, wit
 ## Hard rules
 - Audio only from files in the library folder I fill myself. YT Music = playlist metadata through ytmusicapi only. No downloading, ripping or stream-capture code anywhere, ever.
 - The audio callback never touches disk, network, models, or locks shared with other threads. Render ahead into ring buffers.
-- Every transition starts on a phrase boundary (8 bars) and never cuts a vocal line.
+- Every transition starts on a phrase boundary (8 bars). A voice cut may not be awkward (seven checks, `docs/MIX-FEEDBACK.md` rule 1), and normal transitions cut between lines.
+- Every transition change must rerender the golden clips (`tests/golden/`, see its README) and show they did not get worse.
 - Cache every analysis, stem and palette by track id (content hash). Never redo work.
 - `contracts/`, `pyproject.toml`, `package.json` and lockfiles belong to the lead. Jobs request changes in `docs/contract-requests/<job>.md`.
 - Each job edits only the paths it owns in `docs/OWNERSHIP.md`. Job routing (Claude subagent or Astra, and which model) is in `prompts/JOBS.md`, job instructions in `prompts/jobs/<letter>.md`; subagents are in `.claude/agents/`.

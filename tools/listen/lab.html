@@ -1,0 +1,183 @@
+﻿<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Listening lab</title>
+<style>
+body{background:#10141c;color:#eff4fd;font:16px/1.55 system-ui;margin:4vw auto;width:92%;max-width:1280px}
+header,main,nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{margin-right:auto;letter-spacing:-1px}
+main{align-items:stretch}
+section{flex:1;min-width:min(320px,90%);padding:16px;box-sizing:border-box;border:2px solid transparent;background:#1a2130;border-radius:15px}
+.active{border-color:#65e6cb}
+select,button{font:inherit;color:inherit;background:#29354a;border:0;border-radius:7px;padding:7px 12px;cursor:pointer}
+button:hover,button.selected,#save{background:#65e6cb;color:#10141c}
+select{width:100%}
+canvas{width:100%;height:140px;cursor:crosshair;background:#10141c;margin:16px 0}
+output{font-variant-numeric:tabular-nums;margin-left:12px}
+.list{max-height:38vh;overflow:auto;margin-top:14px}
+.list button{display:block;width:100%;text-align:left;margin:4px 0}
+p{color:#abbcd2}nav{margin-top:18px}
+</style>
+<header><h1>Listening lab</h1><label><input type="checkbox" id="compare"> Compare A/B</label>
+<button id="save">Export feedback (0)</button></header>
+<main></main>
+<nav></nav>
+<p>Space plays or pauses · ← / → step through transitions · A / B switch at the same time</p>
+<p>Click a waveform to seek or a transition for 5 seconds of lead-in. Export before closing.</p>
+<div id="status" role="status"></div>
+<script>
+const samples = /*DATA*/;
+const $ = selector => document.querySelector(selector)
+const feedback = []
+function add(parent, tag, text=''){
+  const el = document.createElement(tag)
+  el.textContent = text
+  parent.append(el)
+  return el
+}
+function button(parent, text, action){
+  const b = add(parent,'button',text)
+  b.onclick = () => { action(); b.blur() }
+  return b
+}
+function stamp(t){
+  const tenths = Math.round(t*10)
+  return Math.floor(tenths/600)+':'+(tenths%600/10).toFixed(1).padStart(4,'0')
+}
+let active
+function activate(deck, time=active.audio.currentTime){
+  const playing = !active.audio.paused
+  if(deck !== active){
+    const cueTime = arguments.length === 1 ? active.file.marks[active.cue]?.[0] : undefined
+    const same = deck.file.marks.findIndex(([s])=>s===cueTime)
+    deck.cue = same < 0 ? null : same
+    active.audio.pause()
+    active = deck
+  }
+  deck.audio.currentTime = Math.min(deck.file.duration, Math.max(0,time))
+  if(playing && deck.audio.paused) play(deck)
+}
+function play(deck){
+  deck.audio.play().catch(error=>{
+    if(error.name !== 'AbortError') $('#status').textContent = error.message
+  })
+}
+function toggle(deck){
+  if(deck !== active) activate(deck)
+  else if(!deck.audio.paused) return deck.audio.pause()
+  if(deck.audio.paused) play(deck)
+}
+function jump(deck,i){
+  activate(deck,deck.file.marks[i][0]-5)
+  deck.cue = i
+  deck.list.children[i].scrollIntoView({block:'nearest'})
+}
+function current(deck){
+  const t = deck.audio.currentTime
+  if(deck.cue != null && t <= deck.file.marks[deck.cue][0]) return deck.cue
+  deck.cue = null
+  return deck.file.marks.findLastIndex(([s])=>s<=t)
+}
+function step(delta){
+  const i = current(active)+delta
+  if(active.file.marks[i]) jump(active,i)
+}
+function makeDeck(letter,index){
+  const panel = add($('main'),'section')
+  const choice = add(panel,'select')
+  samples.forEach(file=>add(choice,'option',letter+'  /  '+file.sample))
+  choice.selectedIndex = index
+  const canvas = add(panel,'canvas')
+  canvas.width=1600
+  canvas.height=280
+  const audio = new Audio()
+  audio.preload='metadata'
+  const control = button(panel,'Play',()=>toggle(deck))
+  const clock = add(panel,'output')
+  const list = add(panel,'div')
+  list.className='list'
+  const deck = {panel,audio,list,choice}
+  choice.onchange = ()=>{
+    audio.pause()
+    deck.file = samples[choice.selectedIndex]
+    deck.cue = null
+    audio.src = deck.file.url
+    list.replaceChildren()
+    deck.file.marks.forEach(([s,name],i)=>button(list,stamp(s)+'   '+name,()=>jump(deck,i)))
+    if(!deck.file.marks.length) list.textContent='No timed transitions found'
+    choice.blur()
+  }
+  choice.onchange()
+  canvas.onclick = e=>{
+    const time = e.offsetX/canvas.clientWidth*deck.file.duration
+    const marker = deck.file.marks.findIndex(([s])=>
+      Math.abs(s-time)*canvas.clientWidth/deck.file.duration <= 4)
+    if(marker >= 0) return jump(deck,marker)
+    deck.cue=null
+    activate(deck,time)
+  }
+  deck.draw = ()=>{
+    const {duration,peaks,marks} = deck.file
+    const t = audio.currentTime
+    panel.classList.toggle('active',active===deck)
+    control.textContent = audio.paused?'Play':'Pause'
+    clock.textContent = stamp(t)+' / '+stamp(duration)
+    const ctx = canvas.getContext('2d')
+    ctx.clearRect(0,0,1600,280)
+    const x = s=>1600*s/duration
+    peaks.forEach((h,i)=>{
+      ctx.fillStyle=i/peaks.length<t/duration?'#65e6cb':'#61779e'
+      ctx.fillRect(i*1600/peaks.length,140-h,Math.ceil(1600/peaks.length),2*h+1)
+    })
+    const selected = current(deck)
+    marks.forEach(([s],i)=>{
+      ctx.fillStyle='#ffb766'
+      ctx.fillRect(x(s),0,4,280)
+      list.children[i].classList.toggle('selected',i===selected)
+    })
+    ctx.fillStyle='white'
+    ctx.fillRect(x(t),0,5,280)
+  }
+  return deck
+}
+const a = makeDeck('A',0), b = makeDeck('B',Math.min(1,samples.length-1))
+active=a
+const compare = $('#compare')
+compare.onchange=()=>{
+  b.panel.hidden=!compare.checked
+  if(b.panel.hidden && active===b) activate(a)
+  compare.blur()
+}
+compare.onchange()
+setInterval(()=>{a.draw(); if(compare.checked) b.draw()},100)
+function record(rating){
+  const {sample,marks} = active.file
+  const time = +active.audio.currentTime.toFixed(3)
+  const move = marks[current(active)]?.[1] || ''
+  const note = rating?'':prompt('Note at '+stamp(time))
+  if(note===null) return
+  feedback.push({sample,time,move,rating,note})
+  $('#save').textContent='Export feedback ('+feedback.length+')'
+  $('#status').textContent=[sample,stamp(time),move,rating||note].join(' · ')
+}
+const actions = {' ':()=>toggle(active),arrowleft:()=>step(-1),arrowright:()=>step(1),
+  a:()=>{if(compare.checked) activate(a)},b:()=>{if(compare.checked) activate(b)}}
+for(const [key,rating] of Object.entries({'1':'love','2':'ok','3':'bad',n:''})){
+  actions[key]=()=>record(rating)
+  button($('nav'),key.toUpperCase()+'  '+(rating||'note'),actions[key])
+}
+document.onkeydown=e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('select,input')) return
+  const action=actions[e.key.toLowerCase()]
+  if(action){e.preventDefault(); if(!e.repeat) action()}
+}
+$('#save').onclick=()=>{
+  const link=document.createElement('a')
+  link.download='feedback.json'
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(feedback,null,2)],{type:'application/json'}))
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+}
+</script></html>
+
+

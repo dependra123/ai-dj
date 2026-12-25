@@ -31,6 +31,8 @@ from dj.contracts import (
     LibraryBody,
     LibraryInfo,
     LockBody,
+    LyricResetEvent,
+    LyricWordEvent,
     MatchReport,
     NextUpEvent,
     NowPlayingEvent,
@@ -64,6 +66,11 @@ DRAIN_S = 3.0  # how long shutdown waits for calls that are changing something
 TRACK_ID = re.compile(r"[0-9a-f]{16}")
 
 
+def wire(event: BaseModel) -> str:
+    """A lyric_word leaves out what it doesn't have; every other event keeps its nulls."""
+    return event.model_dump_json(exclude_none=isinstance(event, LyricWordEvent))
+
+
 class Events:
     """Takes events from the engine, remembers what a new client needs, and fans them out."""
 
@@ -78,6 +85,7 @@ class Events:
         self.next_up: tuple[NextUpEvent, float] | None = None
         self.lan_error: str | None = None
         self.engine_sends_clock = False
+        self._words: list[LyricWordEvent] = []  # sent and not over yet, for a client that joins now
         self._started = time.perf_counter()
 
     # Telemetry is stamped with the engine's clock, so hello and clock must use the same one.
@@ -128,13 +136,15 @@ class Events:
             left = max(0.0, event.starts_in_s - (time.monotonic() - at))
             events.append(event.model_copy(update={"starts_in_s": left}))
         events.append(queue)
+        with self._lock:
+            events += self._words
         if self.lan_error:
             events.append(ErrorEvent(type="error", code="lan_unavailable", message=self.lan_error))
         return events, reflected
 
     def _send(self, event: BaseModel, seq: int = 0) -> None:
         if self.hub.clients():
-            self.hub.publish(getattr(event, "type", ""), event.model_dump_json(), seq)
+            self.hub.publish(getattr(event, "type", ""), wire(event), seq)
 
     def publish(self, event: BaseModel) -> None:
         """The engine's subscriber. Called from any thread except the audio callback."""
@@ -153,6 +163,14 @@ class Events:
                 self.now_playing = event
             elif isinstance(event, NextUpEvent):
                 self.next_up = (event, time.monotonic())
+            elif isinstance(event, LyricWordEvent | LyricResetEvent):
+                if isinstance(event, LyricWordEvent):
+                    now = self.engine_ms()
+                    self._words = [w for w in self._words if w.end_ms > now - 1000] + [event]
+                else:
+                    self._words = []
+                self._send(event)
+                return
             elif isinstance(event, ClockEvent):
                 self.engine_sends_clock = True
                 self._last_clock = event
@@ -395,7 +413,7 @@ def create_app(
         async def send() -> None:
             snapshot, reflected = await asyncio.to_thread(events.snapshot)
             for event in snapshot:
-                await send_text(event.model_dump_json())
+                await send_text(wire(event))
             while True:
                 await send_text(await client.next(reflected))
 

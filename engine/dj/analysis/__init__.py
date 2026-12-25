@@ -25,8 +25,11 @@ __all__ = [
 
 
 def load_cached(track_id: str) -> Analysis | None:
-    """The cached analysis of a track, or None if it has none of the current version."""
-    from dj.analysis import cache
+    """The cached analysis of a track, or None if it has none of the current version.
+
+    A beat override (override.py) is applied here. It is never written into analysis.json.
+    """
+    from dj.analysis import cache, override
 
     found = cache.read_model(cache.folder(track_id) / "analysis.json", Analysis)
     if not found or found.version != ANALYSIS_VERSION or found.track_id != track_id:
@@ -38,7 +41,7 @@ def load_cached(track_id: str) -> Analysis | None:
         or len(found.energy_per_bar) != len(found.downbeats)
         or any(not 0 <= p < len(found.downbeats) for p in found.phrases)):
         return None
-    return found
+    return override.apply(cache.folder(track_id), found)
 
 
 def _cached_waveform(track_id: str, bins: int) -> Waveform | None:
@@ -63,6 +66,7 @@ def analyze(path: Path, *, force: bool = False) -> Analysis:
             return found
 
     from dj.analysis import cache, pipeline
+    from dj.analysis import override as beat_map
 
     where = cache.folder(tid)
     measured, mono = pipeline.measure(path)
@@ -80,7 +84,7 @@ def analyze(path: Path, *, force: bool = False) -> Analysis:
         cache.write_model(where / "waveform.json", wave)
         # Last, because its presence is what marks the track as done.
         cache.write_model(where / "analysis.json", result)
-        return result
+        return beat_map.apply(where, result)
 
 
 def set_grid_override(track_id: str, offset_s: float, downbeat_index: int) -> Analysis:
@@ -93,6 +97,7 @@ def set_grid_override(track_id: str, offset_s: float, downbeat_index: int) -> An
     counts from the detected grid.
     """
     from dj.analysis import cache, pipeline
+    from dj.analysis import override as beat_map
 
     where = cache.folder(track_id)
     with cache.track_lock(where):
@@ -102,7 +107,7 @@ def set_grid_override(track_id: str, offset_s: float, downbeat_index: int) -> An
         override = GridOverride(offset_s=offset_s, downbeat_index=downbeat_index)
         result = pipeline.assemble(track_id, ANALYSIS_VERSION, measured, override)
         cache.write_model(where / "analysis.json", result)
-        return result
+        return beat_map.apply(where, result)
 
 
 def waveform(path: Path, bins: int = 2000) -> Waveform:

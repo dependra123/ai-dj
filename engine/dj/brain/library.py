@@ -164,7 +164,7 @@ class Library:
         self.db_path = db_path
         self.cache_dir = cache_dir or db_path.parent / "cache"
         self._cache_lock = threading.Lock()
-        self._rankings: dict[str, tuple[int, Ranking | None]] = {}
+        self._rankings: dict[str, tuple[tuple[int, int], Ranking | None]] = {}
         self._analyses: OrderedDict[str, Analysis] = OrderedDict()
 
     # -- scanning ---------------------------------------------------------------------------------
@@ -321,7 +321,8 @@ class Library:
     def _cached_analysis(self, key: str, *, full: bool) -> tuple[Ranking | None, Analysis | None]:
         path = self.cache_dir / key / "analysis.json"
         try:
-            stamp = path.stat().st_mtime_ns
+            picked = path.parent / "beat_override.json"
+            stamp = (path.stat().st_mtime_ns, picked.stat().st_mtime_ns if picked.is_file() else 0)
         except OSError:
             return None, None
         with self._cache_lock:
@@ -338,7 +339,9 @@ class Library:
             result = Analysis.model_validate_json(path.read_bytes())
         except (OSError, ValidationError):
             return None, None  # may be half written: try again next time
-        current = result if result.version == ANALYSIS_VERSION else None
+        from dj.analysis import override
+
+        current = override.apply(path.parent, result) if result.version == ANALYSIS_VERSION else None
         ranking = Ranking.from_analysis(current) if current else None
         with self._cache_lock:
             self._rankings[key] = (stamp, ranking)

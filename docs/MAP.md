@@ -4,6 +4,7 @@
 | Path | What it is |
 |---|---|
 | `engine/` | Python engine (uv, package `dj`) |
+| `engine/recipes/`, `tests/recipes/` | Creative transition recipes that return engine `RenderPlan`s |
 | `app/` | Electron + React app |
 | `contracts/` | JSON Schema and fixtures shared by both (never hand-edit generated files) |
 | `scripts/` | `check.ps1`, `codegen.mjs`, `shot.mjs` (screenshots), fixture makers |

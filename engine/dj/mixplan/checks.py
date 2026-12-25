@@ -39,6 +39,7 @@ class Verdict:
     checks: list[RecipeCheck]
     opening_db: float  # the first two seconds of the new song against its usual level, the worse of two bands
     carry: int = 0  # bars of old drums over the drop that would fill the hole in it
+    facts: rules.Facts | None = None  # for ear.ear_score
 
     @property
     def ok(self) -> bool:
@@ -92,7 +93,8 @@ def _starts_with_the_file(problem: rules.Problem, played: Replayed) -> bool:
 def _veto_name(what: str) -> str:
     if "voices" in what or "bassline" in what:
         return "two_voices"
-    return "cut_word" if any(s in what for s in ("breath", "sentence", "inside a line")) else "hole"
+    words = ("breath", "sentence", "inside a line", "voice cut")
+    return "cut_word" if any(s in what for s in words) else "hole"
 
 
 def judge(name: str, played: Replayed, old: Song, new: Song) -> Verdict:
@@ -110,7 +112,7 @@ def judge(name: str, played: Replayed, old: Song, new: Song) -> Verdict:
     )  # fmt: skip
     found: dict[str, list[str]] = {key: [] for key in NAMES}
     values: dict[str, float | None] = dict.fromkeys(NAMES, 0.0)
-    problems = rules.check(plan, ctx, heard)
+    problems = rules.check(plan, ctx, heard, name)
     # A coincident second edge could be a different cut. Keep ambiguous findings.
     edges = [p.beat for p in problems if p.rule == 1]
     problems = [
@@ -153,7 +155,8 @@ def judge(name: str, played: Replayed, old: Song, new: Song) -> Verdict:
         RecipeCheck(name=key, ok=not found[key], value=values[key], note="; ".join(found[key][:3]))
         for key in NAMES
     ]
-    return Verdict(checks, opening, fault.carry if fault else 0)
+    facts = rules.facts(made, ctx, old.audio, new.audio, played.outgoing, name)
+    return Verdict(checks, opening, fault.carry if fault else 0, facts)
 
 
 def _losses(heard: rules.Layers, name: str) -> list[str]:

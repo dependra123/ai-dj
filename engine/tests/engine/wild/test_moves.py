@@ -12,10 +12,11 @@ from singers import context, loader, save, singer
 from dj.engine.dsp import SR
 from dj.engine.mixdown import mixdown
 from dj.engine.transitions import REGISTRY
-from dj.engine.transitions.wild import MOVES, enable
+from dj.engine.transitions.wild import MOVES, PORTS, enable
 from dj.engine.transitions.wild.rules import PITCH, check, layers
 
-NAMES = [move.name for move in MOVES]
+# The port fixtures need specific recordings and tempos. See test_ports.py.
+NAMES = [move.name for move in MOVES if move not in PORTS]
 TEMPO = {"jersey_flip": 134.0, "house_flip": 124.0, "tempo_jump": 124.0, "same_song_switch": 97.0}
 
 
@@ -82,7 +83,8 @@ def test_new_song_lands_on_the_beat(name):
 @pytest.mark.parametrize("name", NAMES)
 def test_obeys_the_feedback_rules(name):
     _, _, ctx, _, plan, heard = rendered(name)
-    assert check(plan, ctx, heard) == []
+    # Only a move that says it chops words up is named here, so no other gets its kind's allowances.
+    assert check(plan, ctx, heard, name if REGISTRY[name].chops_words else "") == []
 
 
 @pytest.mark.parametrize("name", NAMES)

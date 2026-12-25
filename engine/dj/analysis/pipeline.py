@@ -68,7 +68,15 @@ def measure(path: Path) -> tuple[Measurements, np.ndarray]:
     return measured, mono
 
 
-def assemble(track_id: str, version: int, m: Measurements, override: GridOverride | None) -> Analysis:
+def assemble(
+    track_id: str,
+    version: int,
+    m: Measurements,
+    override: GridOverride | None,
+    ones: np.ndarray | None = None,
+) -> Analysis:
+    """`ones` are the indexes of the beats that start a bar, where they are given (override.py) and not
+    every fourth beat from `m.phase`."""
     times, strength, phase = m.beats, m.strength, m.phase
     chosen: int | None = None  # the bar the user says starts a phrase
     if override is not None:
@@ -82,7 +90,8 @@ def assemble(track_id: str, version: int, m: Measurements, override: GridOverrid
         chosen, phase = divmod(override.downbeat_index - first, grid.BEATS_PER_BAR)
         inside = times[first:] < m.duration_s
         times, strength = np.maximum(times[first:][inside], 0), strength[first:][inside]
-    downbeats = times[phase :: grid.BEATS_PER_BAR]
+    bar_beats = np.arange(phase, len(times), grid.BEATS_PER_BAR) if ones is None else ones
+    downbeats = times[bar_beats]
     if len(downbeats) == 0:
         raise ValueError("The grid has no downbeats")
     bar = grid.BEATS_PER_BAR * 60.0 / m.bpm
@@ -93,7 +102,7 @@ def assemble(track_id: str, version: int, m: Measurements, override: GridOverrid
     descriptions = structure.bar_features(m.frames, edges)
     loud = structure.per_bar(m.frames.rms, m.frames.rate, edges)
     present = loud >= 0.3 * np.median(loud)
-    marked = present & (strength[phase :: grid.BEATS_PER_BAR] >= 0.3)
+    marked = present & (strength[bar_beats] >= 0.3)
     if chosen is None:
         anchor = int(np.argmax(marked if marked.any() else present))
     else:

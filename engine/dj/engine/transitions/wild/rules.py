@@ -2,8 +2,9 @@
 
 It looks at a finished plan and never trusts how it was made: voice edges come from the plan and the word
 timings, everything about loudness from rendering each song on its own through the real mixdown.
-Rules 4 to 6 (tempo jobs, note choice, no horns) can't be measured like this. Rule 1 means a breath, since
-sample 8. PITCH isn't numbered in that file: nothing is shifted, and a voice only goes over music it fits.
+Rules 4 to 6 (tempo jobs, note choice, no horns) can't be measured like this. Rule 1 is the awkward-cut
+checks in cuts.py since Dec 24. PITCH isn't numbered in that file: nothing is shifted, and a voice only goes
+over music it fits.
 """
 
 from __future__ import annotations
@@ -17,16 +18,21 @@ from dj.analysis import lyrics
 from dj.analysis.stems import CHROMA_RATE, pitch_classes, pitch_rank
 from dj.engine import lines, points
 from dj.engine.dsp import SR
+from dj.engine.fx.drums import CLAPS, KICKS, Groove
 from dj.engine.grid import BAR
 from dj.engine.mixdown import Rendered, StemLoader, mixdown
 from dj.engine.stretch import slice_padded
 from dj.engine.tempo import TempoMap
-from dj.engine.transitions import Clip, Deck, RenderPlan, Side, TransitionContext
+from dj.engine.transitions import Clip, Deck, Lane, RenderPlan, Side, TransitionContext
+from dj.engine.transitions.wild import cuts, limits
+from dj.engine.transitions.wild.hand import Pulse
 from dj.engine.transitions.wild.keys import clash
 from dj.engine.transitions.wild.song import NEAR_TOP
 
 STEP = 0.01  # seconds between looks at the plan
 PITCH = 10
+SLOWEST_FADE_S = 0.09  # of an approved voice cut (P4: 90 ms). A slower one has no edge
+CHOP_BEATS = 1.0  # a longer piece is a phrase, not a chop. The longest approved chop is 0.69 beats (P4)
 ON = 0.15  # a clip under this gain isn't heard
 HEARD_DB = -34.0  # a layer this far under the music still counts as audible
 HOLE_DB = -30.0
@@ -109,12 +115,12 @@ def _look(plan: RenderPlan, side: Side, deck: Deck, words: lyrics.Lyrics | None)
     places: list[list[tuple[float, bool]]] = [[] for _ in range(count)]
     level = np.zeros(count)
     for clip in plan.clips:
-        if clip.deck != deck or clip.source not in sources or clip.fn is not None:
+        if clip.deck != deck or clip.source not in sources or not _sings(clip):
             continue
         gain = np.interp(beats, [p[0] for p in clip.gain], [p[1] for p in clip.gain])
         begin = tempo.seconds(clip.at) - zero
         for i in np.flatnonzero((beats >= clip.at - 1e-6) & (beats < clip.at + clip.beats) & (gain > least)):
-            passed = (beats[i] - clip.at) * side.fold * 60 / side.bpm if clip.follow else i * STEP - begin
+            passed = _passed(clip, side, float(beats[i]), i * STEP - begin)
             at = side.cue_s + clip.src * 60 / side.bpm + passed
             places[i].append((at, clip.source == "vocals"))
             if words:
@@ -122,10 +128,94 @@ def _look(plan: RenderPlan, side: Side, deck: Deck, words: lyrics.Lyrics | None)
     return _Singing(places, level)
 
 
+def _sings(clip: Clip) -> bool:
+    """Effects make something else of a voice. A Pulse only fits it to another clock: still a voice."""
+    return clip.fn is None or isinstance(clip.fn, Pulse)
+
+
+def _passed(clip: Clip, side: Side, beat: float, seconds: float) -> float:
+    """Seconds of the song a clip has played by this beat, `seconds` after it began."""
+    if isinstance(clip.fn, Pulse):
+        return (beat - clip.at) / clip.beats * (clip.src_beats or clip.beats * side.fold) * 60 / side.bpm
+    return (beat - clip.at) * side.fold * 60 / side.bpm if clip.follow else seconds
+
+
+def _at(lane: Lane, beat: float) -> float:
+    return float(np.interp(beat, [p[0] for p in lane], [p[1] for p in lane]))
+
+
+def _pieces(plan: RenderPlan, side: Side, deck: Deck, chops: bool) -> list[cuts.Piece]:
+    """Every stretch of this song's voice in the plan, for cuts.find()."""
+    tempo, made = TempoMap(list(plan.tempo)), []
+    for clip in plan.clips:
+        if clip.deck != deck or clip.source not in ("mix", "vocals") or not _sings(clip):
+            continue
+        begin, end = tempo.seconds(clip.at), tempo.seconds(clip.at + clip.beats)
+        if end - begin < STEP:
+            continue
+        coarse = np.arange(begin, end + STEP, STEP)
+        times = np.arange(begin, end, 0.001)
+        beats = np.interp(times, coarse, [tempo.beat(float(t)) for t in coarse])
+        gain = np.interp(beats, [p[0] for p in clip.gain], [p[1] for p in clip.gain])
+
+        def source(t: float, clip: Clip = clip, begin: float = begin) -> float:
+            passed = _passed(clip, side, tempo.beat(t), t - begin)
+            return side.cue_s + clip.src * 60 / side.bpm + passed
+
+        for first, last in _runs(gain > ON, round(STEP / 0.001)):
+            slow = round(SLOWEST_FADE_S / 0.001)
+            up, down = gain[first : first + slow], gain[max(first, last - slow) : last][::-1]
+            rise, fall = (int(np.argmax(x >= 0.9 * x.max())) / 1000 + 0.001 for x in (up, down))
+            # mixdown fades both ends of a clip.
+            rise, fall = max(rise, 0.004 * (first == 0)), max(fall, 0.004 * (last == len(gain)))
+            ringing = any(
+                c.deck == deck and c.echo is not None and c.at <= beats[last - 1] <= c.at + c.beats - 0.1
+                and _at(c.echo.wet, float(beats[last - 1]) + 0.1) > 0
+                for c in plan.clips
+            )  # fmt: skip
+            made.append(cuts.Piece(
+                deck, float(times[first]), float(times[last - 1]) + 0.001, source, tempo.beat, rise, fall,
+                chops and beats[last - 1] - beats[first] <= CHOP_BEATS, ringing,
+            ))  # fmt: skip
+    return made
+
+
+def voice_cuts(plan: RenderPlan, ctx: TransitionContext, words: dict[str, lyrics.Lyrics],
+               name: str) -> list[cuts.Cut]:  # fmt: skip
+    """Every voice cut in a plan. name: the move, which may declare that it chops words up."""
+    from dj.engine.transitions import REGISTRY
+
+    chops = bool(getattr(REGISTRY.get(name), "chops_words", False))
+    pieces = [p for deck, side in _decks(ctx) for p in _pieces(plan, side, deck, chops)]
+    tempo = TempoMap(list(plan.tempo))
+    first, last = tempo.seconds(plan.start) + cuts.SEAM_S, tempo.seconds(plan.tail_end) - cuts.SEAM_S
+    # Before the plan the old song plays, and after it the new one: neither edge is a cut.
+    return [c for c in cuts.find(pieces, words, tempo.seconds(plan.tail_end))
+            if not (c.song == "a" and c.kind == "start" and c.time < first)
+            and not (c.song == "b" and c.kind == "stop" and c.time > last)]  # fmt: skip
+
+
+def _decks(ctx: TransitionContext) -> tuple[tuple[Deck, Side], ...]:
+    return ("a", ctx.out), ("b", ctx.in_)
+
+
+def _voices(ctx: TransitionContext) -> dict[str, lyrics.Lyrics]:
+    """Both voices as the live engine knows them, without the ones it doesn't."""
+    known = {d: lines.voice_map(side.track_id, side.analysis, d == "b") for d, side in _decks(ctx)}
+    return {deck: words for deck, words in known.items() if words is not None}
+
+
+def _said(what: str, cut: cuts.Cut) -> str:
+    return f"{cut.song} voice cut at {cut.at:.2f}s: {what}"
+
+
 def _edges(
     sung: _Singing, words: lyrics.Lyrics, plan: RenderPlan, deck: Deck, beat_s: float
 ) -> list[Problem]:
-    """Rule 1. Every place the voice starts, stops or jumps, unless it is a word being repeated."""
+    """Every place the voice starts, stops or jumps in the middle of a line, unless it is a word being
+    repeated.
+
+    No veto since Dec 24 (cuts.py is). A normal move that does this loses points in mixplan.ear."""
     tempo = TempoMap(list(plan.tempo))
     zero = tempo.seconds(plan.start)
     found: list[Problem] = []
@@ -239,7 +329,8 @@ def holes(made: Rendered, old: np.ndarray, new: np.ndarray) -> list[Problem]:
 
 
 def losses(
-    made: Rendered, old: np.ndarray, new: np.ndarray, before: bool = True, split: bool = True
+    made: Rendered, old: np.ndarray, new: np.ndarray, before: bool = True, split: bool = True,
+    fold: float = 1.0,
 ) -> list[Problem]:  # fmt: skip
     """What the mix lost against the two songs left alone: short gaps in the upper half that the bass hides,
     and a slow fade over bars, which no single rest shows.
@@ -265,6 +356,8 @@ def losses(
     for song, first, last, plain in parts:
         bpm = tempo.bpm(made.plan.land - 0.5) if song == "old" else tempo.bpm_after(made.plan.land)
         beat = 60 / bpm / STEP
+        if song == "old" and abs(bpm / made.plan.tempo[0][1] - 1) > limits.JUMP:
+            beat /= fold  # the groove changed before the landing, so its bars are the new song's (P10)
         for band, sos in bands.items():
             pair = [x if sos is None else sosfilt(sos, x, axis=0) for x in (made.audio[first:last], plain)]
             mix, own = (
@@ -414,8 +507,9 @@ def carry_db(made: Rendered, outgoing: np.ndarray) -> float:
     return float(max(tail, lead) - ref)
 
 
-def bass_overlap(a: np.ndarray, b: np.ndarray) -> bool:
-    """Short windows keep a clean handoff from looking like two sustained notes."""
+def bass_overlap_s(a: np.ndarray, b: np.ndarray) -> float:
+    """The longest time both decks hold a bass note. Short windows keep a clean handoff from looking like
+    two."""
     from scipy.signal import butter, sosfilt
 
     low = butter(4, 110, fs=SR, output="sos")
@@ -427,7 +521,8 @@ def bass_overlap(a: np.ndarray, b: np.ndarray) -> bool:
 
     left, right = bass(a), bass(b)
     top = max(float(np.percentile(np.maximum(left, right), 95)), 1e-4)
-    return bool(_runs((left > 0.25 * top) & (right > 0.25 * top), 2))
+    both = (left > 0.25 * top) & (right > 0.25 * top)
+    return max((last - first for first, last in _runs(both, 1)), default=0) * 5 * HOP / SR
 
 
 def lost_db(made: Rendered, old: np.ndarray) -> float:
@@ -464,6 +559,319 @@ class Fault:
     weight: float
     carry: int = 0  # bars of old drums over the drop that would fill it
     old: bool = False  # it is in the old song alone, so another way into the new one won't help
+    rule: str = ""  # which limit in limits.py, for reports
+
+
+@dataclass(frozen=True)
+class Facts:
+    """One transition in numbers, the same for a hand-made mix (tests/engine/rules/golden) and a rendered
+    plan.
+    None is not measured, and never a pass that anyone may rely on."""
+
+    move: str
+    peak_db: float | None = None  # sample peak of the finished audio
+    loudest_lufs: float | None = None
+    over_db: float | None = None  # peak over the songs alone, before the limiter
+    land_beats_off: float | None = None  # from a bar line of the new song. None: no new beat enters
+    dead_s: float = 0.0
+    stretch: float = 0.0
+    groove: float = 1.0  # tempo after / before
+    bridged: bool = True  # something keeps time through the tempo change
+    carry_db: float | None = None  # loudest sound across the landing. None: a part plays right through it
+    leaves_apart: float | None = None  # beats between the old voice, bass and melody leaving. None as above
+    bare_s: float = 0.0  # neither bass nor voice
+    # How awkward its voice cuts are, see cuts.Worst.
+    mid_word_s: float = 0.0
+    over_gap_db: float = 0.0
+    off_grid: float = 0.0
+    fragment_s: float | None = None
+    fade_s: float | None = None
+    spike_db: float | None = None
+    hanging_s: float = 0.0
+    mid_line: int = 0  # cuts in the middle of a line. Costs points in a normal move, never a veto
+    voices_s: float = 0.0
+    one_voice: float = 1.0
+    basslines_s: float = 0.0
+    off_key_s: float = 0.0
+    window_beats: float = 0.0
+    energy_db: float | None = None
+    pair: tuple[str, str] = ("", "")  # both songs, first 8 of their ids, for limits.FASTER
+
+
+def both_s(one: np.ndarray, other: np.ndarray) -> float:
+    """The longest time two voices are on together. Joined up over syllables: two raps leave tiny gaps."""
+    both = (one > 0.3) & (other > 0.3)
+    busy = np.convolve(both, np.ones(25), "same") > 8
+    return max((b - a for flags in (both, busy) for a, b in _runs(flags, 1)), default=0) * STEP
+
+
+def loudness(audio: np.ndarray) -> np.ndarray:
+    """K-weighted power every HOP frames."""
+    from pyloudnorm import Meter
+
+    heard = audio.astype(np.float64)
+    for stage in Meter(SR)._filters.values():
+        heard = np.stack([stage.apply_filter(channel) for channel in heard.T], axis=1)
+    return np.asarray(np.square(heard[: len(heard) // HOP * HOP]).sum(axis=1).reshape(-1, HOP).mean(axis=1))
+
+
+def lufs(power: np.ndarray) -> float:
+    return float(-0.691 + 10 * np.log10(max(float(power.mean()), 1e-10))) if len(power) else -100.0
+
+
+def loudest_lufs(power: np.ndarray, seconds: float = 3.0) -> float:
+    size = min(len(power), round(seconds / STEP))
+    total = np.cumsum(np.r_[0.0, power])
+    return lufs(np.array([(total[size:] - total[:-size]).max() / size])) if size else -100.0
+
+
+def dead_s(audio: np.ndarray, plain: np.ndarray | None = None) -> float:
+    """The longest gap, full band or above 300 Hz. plain: the songs by themselves, whose own stops don't
+    count."""
+    from scipy.signal import butter, sosfilt
+
+    high = butter(4, 300, "highpass", fs=SR, output="sos")
+    longest = 0
+    for band in (None, high):
+        level, own = (None if x is None else _db(x if band is None else sosfilt(band, x, axis=0))
+                      for x in (audio, plain))  # fmt: skip
+        assert level is not None
+        if len(level) < 10:
+            continue
+        gone = level < np.percentile(level, 70) + limits.DEAD_DB
+        if own is not None:
+            gone &= own > np.percentile(level, 70) + limits.DEAD_DB
+        longest = max([longest, *(b - a for a, b in _runs(gone, 1))])
+    return longest * STEP
+
+
+def bare_s(audio: np.ndarray, voiced: np.ndarray, plain: np.ndarray | None = None) -> float:
+    """The longest time with neither bass nor a voice, where the songs themselves have bass."""
+    from scipy.signal import butter, sosfilt
+
+    low = butter(4, 150, "lowpass", fs=SR, output="sos")
+    level = _db(sosfilt(low, audio, axis=0))
+    size = min(len(level), len(voiced))
+    if size < 25:
+        return 0.0
+    bare = (level[:size] < np.percentile(level, 70) + limits.BARE_DB) & ~voiced[:size]
+    if plain is not None:
+        own = _db(sosfilt(low, plain, axis=0))[:size]
+        bare &= own > np.percentile(own, 70) + limits.BARE_DB
+    mostly = np.convolve(bare, np.ones(25) / 25, "same") > 0.8
+    return max((b - a for a, b in _runs(mostly, 1)), default=0) * STEP
+
+
+def _plain(made: Rendered, old: np.ndarray, new: np.ndarray) -> np.ndarray:
+    """What would be heard with a bare cut on the landing: each song by itself at the same moments."""
+    size, land = len(made.audio), made.land
+    if any(at > made.plan.land + 1e-6 for at, _ in made.plan.tempo):  # the song isn't at its own speed there
+        where = np.interp(np.arange(land, size), np.arange(len(made.b.position_s)) * 256,
+                          made.b.position_s * SR).astype(int)  # fmt: skip
+        after = new[np.clip(where, 0, len(new) - 1)]
+    else:
+        after = slice_padded(new, made.b_to - (size - land), size - land)
+    return np.concatenate((slice_padded(old, made.a_from, land), after))
+
+
+def _heard_span(clip: Clip) -> tuple[float, float] | None:
+    """First and last beat a clip can be heard, its echo aside."""
+    beats = np.linspace(clip.at, clip.at + clip.beats, max(2, round(clip.beats * 16) + 1))
+    on = np.flatnonzero(np.interp(beats, [p[0] for p in clip.gain], [p[1] for p in clip.gain]) > ON)
+    return (float(beats[on[0]]), float(beats[on[-1]])) if len(on) else None
+
+
+def _leaving(plan: RenderPlan) -> float | None:
+    """Beats between the old song's voice, bass and melody leaving. None when a part of either song plays
+    right
+    through the landing."""
+    last: dict[str, float] = {}
+    for clip in plan.clips:
+        span = _heard_span(clip)
+        if span is None:
+            continue
+        if clip.deck == "b":
+            if clip.fn is None and span[0] < plan.land - 0.5:
+                return None
+            continue
+        if span[1] > plan.land + 0.12 * plan.tempo[-1][1] / 60:
+            return None
+        for part in ("vocals", "bass", "other") if clip.source == "mix" else (clip.source,):
+            last[part] = max(last.get(part, -np.inf), span[1])
+    parts = [end for part, end in last.items() if part != "drums"]
+    return max(parts) - min(parts) if len(parts) > 1 else 0.0 if parts else None
+
+
+def _begins(plan: RenderPlan) -> float:
+    """The first beat that isn't the old song by itself, with or without its voice."""
+    starts = [plan.land]
+    for clip in plan.clips:
+        span = _heard_span(clip)
+        plain = clip.source != "vocals" and clip.fn is None and not clip.sweeps
+        if span and (clip.deck == "b" or not plain):
+            starts.append(span[0])
+    if abs(plan.tempo[-1][1] / plan.tempo[0][1] - 1) > 1e-3:
+        starts.append(plan.tempo[0][0])
+    return min(starts)
+
+
+def _stretch(plan: RenderPlan, ctx: TransitionContext) -> float:
+    tempo, worst = TempoMap(list(plan.tempo)), 0.0
+    for clip in plan.clips:
+        span = _heard_span(clip)
+        if clip.fn is not None or not clip.follow or span is None:
+            continue
+        side = ctx.out if clip.deck == "a" else ctx.in_
+        for beat in np.linspace(span[0] + 1e-3, span[1] - 1e-3, 9):
+            worst = max(worst, abs(tempo.bpm(float(beat)) * side.fold / side.bpm - 1))
+    return worst
+
+
+def _struck(plan: RenderPlan, tempo: TempoMap, at: float) -> bool:
+    """Whether a kick or clap of the move's own drum track lands within 5 ms of this moment. Hats don't count:
+    there is one on every sixteenth, which would excuse every cut on the grid."""
+    for clip in plan.clips:
+        if not isinstance(clip.fn, Groove):
+            continue
+        steps = 8 if clip.fn.double else 4
+        i = round((tempo.beat(at) - clip.at) * steps)
+        if not 0 <= i < clip.beats * steps or i % 16 not in {*KICKS[clip.fn.kind], *CLAPS[clip.fn.kind]}:
+            continue
+        beat = clip.at + i / steps
+        gain = np.interp(beat, [p[0] for p in clip.gain], [p[1] for p in clip.gain]) if clip.gain else 1.0
+        if gain > 0.1 and abs(tempo.seconds(beat) - at) <= 0.005:
+            return True
+    return False
+
+
+def facts(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarray, outgoing: np.ndarray,
+          name: str, sung: dict[str, _Singing] | None = None,
+          words: dict[str, lyrics.Lyrics] | None = None) -> Facts:  # fmt: skip
+    """Measure a rendered transition, for judge() and mixplan.ear.ear_score().
+
+    outgoing: the old song's share of the audio. sung, words: both voices, looked up when they
+    aren't given."""
+    from dj.engine.dsp import Limiter
+
+    if words is None:
+        words = _voices(ctx)
+    if sung is None:
+        sung = {d: _look(made.plan, side, d, words[d]) for d, side in _decks(ctx) if d in words}
+
+    plan, tempo = made.plan, made.tempo
+    plain = _plain(made, old, new)
+    power = loudness(Limiter().run(made.audio))
+    alone = max(1.0, float(np.abs(plain).max(initial=0.0)))
+    levels = [one.level for one in (sung or {}).values()]
+    voiced = np.zeros(len(made.audio) // HOP, bool)
+    for level in levels:
+        size = min(len(level), len(voiced))
+        voiced[:size] |= level[:size] > 0.3
+    total = int(voiced.sum())
+    shared = int(((levels[0] > 0.3) & (levels[1] > 0.3)).sum()) if len(levels) == 2 else 0
+
+    # Where the new song's bar is when it drops (as mixplan/checks.py finds it).
+    drop_s = made.b_to / SR - (plan.tail_end - plan.peak) * 60 / ctx.in_bpm
+    grid = ctx.in_.grid
+    into = grid.bar_position(grid.beat_at(drop_s))
+
+    begins, two_bars = _begins(plan), 2 * BAR
+    begin = made.a_from + round((tempo.seconds(begins) - tempo.seconds(plan.start)) * SR)
+    size = round(two_bars * 60 / ctx.out.bpm * SR)
+    before = loudness(old[max(0, begin - size) : max(0, begin)])
+    after = loudness(np.concatenate((made.audio[made.land :], new[made.b_to : made.b_to + size]))[
+        : round(two_bars * 60 / ctx.in_bpm * SR)])  # fmt: skip
+    carry = carry_db(made, outgoing)
+    found = voice_cuts(plan, ctx, words, name)
+    zero = tempo.seconds(plan.start)
+    # A drum hit on the cut is as sharp as a click, so neither what a song does there by itself counts nor a
+    # kick or clap the move adds right there: gear_shift's clap measured 3.4 dB with the voice taken out.
+    songs = [slice_padded(old, made.a_from, len(made.audio)),
+             slice_padded(new, made.b_to - len(made.audio), len(made.audio))]  # fmt: skip
+    spikes = []
+    for cut in found:
+        if _struck(plan, tempo, cut.time):
+            continue
+        here = [cuts.spike_db(x, round((cut.time - zero) * SR), SR) for x in (made.audio, *songs)]
+        if here[0] is not None and all(own is None or own < here[0] - 1 for own in here[1:]):
+            spikes.append(here[0])
+    awkward = cuts.worst(found)
+    mid_line = sum(len(_edges(sung[deck], words[deck], plan, deck, 60 / side.bpm))
+                   for deck, side in _decks(ctx) if deck in sung and deck in words)  # fmt: skip
+    return Facts(
+        move=name,
+        over_db=round(20 * float(np.log10(max(float(np.abs(made.audio).max(initial=0.0)), 1e-6) / alone)), 1),
+        loudest_lufs=round(loudest_lufs(power), 1), land_beats_off=round(min(into, BAR - into), 2),
+        dead_s=dead_s(made.audio, plain), stretch=round(_stretch(plan, ctx), 4),
+        groove=round(plan.tempo[-1][1] / plan.tempo[0][1], 3), bridged=carry >= limits.CARRY_DB,
+        carry_db=round(carry, 1),
+        leaves_apart=_leaving(plan), bare_s=bare_s(made.audio, voiced, plain) if len(levels) == 2 else 0.0,
+        mid_word_s=awkward.mid_word_s, over_gap_db=awkward.over_gap_db, off_grid=awkward.off_grid,
+        fragment_s=awkward.fragment_s, fade_s=awkward.fade_s, hanging_s=awkward.hanging_s,
+        spike_db=max(spikes, default=None), mid_line=mid_line,
+        voices_s=both_s(*levels) if len(levels) == 2 else 0.0,
+        one_voice=1 - shared / max(1, total), basslines_s=bass_overlap_s(outgoing, made.audio - outgoing),
+        # In the new song's own beats, as in the golden set: a folded plan counts twice or half as many.
+        window_beats=round((plan.land - begins) * ctx.in_.fold, 2),
+        energy_db=round(lufs(after) - lufs(before), 1) if len(before) and len(after) else None,
+        pair=(ctx.out.track_id[:8], ctx.in_.track_id[:8]),
+    )
+
+
+def allowance(f: Facts) -> limits.Allowance | None:
+    """What this mix may do beyond the soft rules: its kind of move, in a short window, landing on the beat,
+    with
+    one voice in front and the energy held. None when any of that is missing."""
+    may = limits.HYPE.get(f.move)
+    if (may is None or f.window_beats > may.window + 0.05 or (f.land_beats_off or 0) > limits.OFF_BAR
+            or f.one_voice < limits.ONE_VOICE or (f.energy_db is not None and f.energy_db < limits.HOLDS_DB)):
+        return None
+    return replace(may, faster=limits.FASTER.get((f.move, *f.pair), may.faster))
+
+
+def judge(f: Facts) -> list[Fault]:
+    """Both tiers. Empty is a pass."""
+    found: list[Fault] = []
+
+    def bad(rule: str, wrong: bool, what: str, weight: float) -> None:
+        if wrong:
+            found.append(Fault(what, weight, rule=rule))
+
+    # Tier 1. Nothing here looks at the allowance.
+    bad("clipping", f.peak_db is not None and f.peak_db > limits.CEILING_DB + 0.01,
+        f"peaks at {f.peak_db} dB", 20)
+    bad("clipping", f.over_db is not None and f.over_db > limits.OVER_DB,
+        f"peaks {f.over_db} dB over the songs themselves", 5)
+    bad("loudness", f.loudest_lufs is not None and f.loudest_lufs > limits.LOUDEST_LUFS + 0.05,
+        f"{f.loudest_lufs} LUFS at its loudest", 5)
+    bad("landing", f.land_beats_off is not None and f.land_beats_off > limits.OFF_BAR,
+        f"lands {f.land_beats_off} beats from a bar line", 20)
+    bad("dead gap", f.dead_s > limits.DEAD_S, f"{f.dead_s:.2f}s of silence", 2 * f.dead_s + 1)
+    bad("stretch", f.stretch > limits.STRETCH + 0.0005, f"stretched {100 * f.stretch:.0f}%", 10)
+    bad("tempo jump", abs(f.groove - 1) > limits.JUMP and not f.bridged,
+        f"the tempo jumps {100 * (f.groove - 1):+.0f}% with nothing keeping time through it", 10)
+    if f.carry_db is not None:
+        bad("nothing carries", f.carry_db < limits.CARRY_DB, "nothing carries across the change", 5)
+        bad("leaves at once", f.leaves_apart is not None and f.leaves_apart < limits.APART_BEATS
+            and limits.CARRY_DB <= f.carry_db <= limits.ECHO_DB,
+            f"the whole old song stops at once under a {f.carry_db:.0f} dB echo", 5)
+    bad("no bass, no voice", f.bare_s > limits.BARE_S + 0.005,
+        f"no bass and no voice for {f.bare_s:.1f}s", f.bare_s)
+    for rule, what in cuts.awkward(cuts.Worst(f.mid_word_s, f.over_gap_db, f.off_grid, f.fragment_s, f.fade_s,
+                                              f.hanging_s, f.spike_db)):  # fmt: skip
+        bad(rule, True, f"voice cut: {what}", 20)
+
+    # Tier 2.
+    may = allowance(f) or limits.Allowance(window=0.0)
+    bad("two voices", f.voices_s > may.voices_s + 0.005, "both voices at once", 20)
+    bad("two basslines", f.basslines_s > may.basslines_s + 0.005, "two basslines", 10)
+    bad("key", f.off_key_s > may.off_key_s + 0.05,
+        f"a voice over music it doesn't fit for {f.off_key_s:.1f}s", 5)
+    # A kind no sample covers keeps today's rule, which is the planner's: it picks the tempo, not this gate.
+    bad("tempo range", f.move in limits.HYPE and f.bridged
+        and not may.slower - 0.0005 <= f.groove <= may.faster + 0.0005,
+        f"the groove moves {100 * (f.groove - 1):+.0f}%", 5)
+    return found
 
 
 def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarray,
@@ -471,23 +879,27 @@ def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarra
     """The live gate uses the same samples as the monitor. The worst fault comes first."""
     if not np.isfinite(made.audio).all():
         return Fault("invalid samples", np.inf)
-    voices = []
-    sides: tuple[tuple[Deck, Side], ...] = (("a", ctx.out), ("b", ctx.in_))
-    for deck, side in sides:
-        words = lines.voice_map(side.track_id, side.analysis, deck == "b")
-        if words is None:
-            continue
-        sung = _look(made.plan, side, deck, words)
-        voices.append(sung.level)
-        if any(c.source == "vocals" and max(g for _, g in c.gain) > ON for c in made.plan.clips):
-            if cuts := _edges(sung, words, made.plan, deck, 60 / side.bpm):
-                return Fault(cuts[0].what, 20)
-    if len(voices) == 2 and np.any(np.minimum(*voices) > 0.3):
-        return Fault("both voices at once", 20)
-    if bass_overlap(outgoing, made.audio - outgoing):
-        return Fault("two basslines", 10)
-    if carry_db(made, outgoing) < HEARD_DB:
-        return Fault("nothing carries across the change", 5, 1)
+    words = _voices(ctx)
+    for rule, what, cut in cuts.faults(voice_cuts(made.plan, ctx, words, name)):
+        return Fault(_said(what, cut), 20, rule=rule)
+    sung: dict[str, _Singing] = {
+        deck: _look(made.plan, side, deck, words[deck]) for deck, side in _decks(ctx) if deck in words
+    }
+    # Off key isn't looked at here: a move picks its spot by key, and check() measures it.
+    measured = facts(made, ctx, old, new, outgoing, name, sung, words)
+    faults = sorted(judge(measured), key=lambda fault: -fault.weight)
+    for fault in faults:
+        if fault.rule in ("two voices", "two basslines", "nothing carries"):
+            return replace(fault, weight=faults[0].weight, carry=int(fault.rule == "nothing carries"))
+    # A dip or hole is named first: that fault knows which song it is in and what would fill it.
+    dip = _dip(made, ctx, old, new, name)
+    if dip and faults:
+        return replace(dip, weight=max(dip.weight, faults[0].weight))
+    return dip or (faults[0] if faults else None)
+
+
+def _dip(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarray, name: str) -> Fault | None:
+    """Where the mix sinks, stops or loses a part that the songs themselves have."""
     # Without stems an echo rings alone over its last beats, and nothing can play under it.
     if name not in OPEN and ctx.out.stems:
         if (sag := sag_db(made, old)) > points.SAG_DB:
@@ -503,7 +915,7 @@ def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarra
         bars = int(np.ceil((max(g.until for g in late) - made.plan.peak + 1) / BAR)) if late == gaps else 0
         seconds = sum(gap.seconds for gap in gaps)
         return Fault(gaps[0].what, seconds, min(3, max(0, bars)), old=gaps[0].until < made.plan.land - 0.5)
-    if gone := losses(made, old, new, name not in OPEN, bool(ctx.out.stems)):
+    if gone := losses(made, old, new, name not in OPEN, bool(ctx.out.stems), ctx.in_.fold):
         return Fault(gone[0].what, sum(p.seconds for p in gone), old=gone[0].until < made.plan.land - 0.5)
     if quiet := silences(made, old, new, name not in OPEN):
         return Fault(quiet[0].what, 2 * max(p.seconds for p in quiet), old=quiet[0].until < made.plan.land)
@@ -527,8 +939,8 @@ def veto(made: Rendered, ctx: TransitionContext, old: np.ndarray, new: np.ndarra
     return None
 
 
-def check(plan: RenderPlan, ctx: TransitionContext, heard: Layers) -> list[Problem]:
-    """Everything wrong with a mix, in order. Empty is a pass."""
+def check(plan: RenderPlan, ctx: TransitionContext, heard: Layers, name: str = "") -> list[Problem]:
+    """Everything wrong with a mix, in order. Empty is a pass. name: the move, for what its kind may do."""
     found = holes(heard.both, *heard.originals) if heard.originals else []
     if heard.originals:
         found += silences(heard.both, *heard.originals)
@@ -542,18 +954,24 @@ def check(plan: RenderPlan, ctx: TransitionContext, heard: Layers) -> list[Probl
         return round((tempo.seconds(at) - zero) / STEP)
 
     sung: dict[str, _Singing] = {}
-    sides: tuple[tuple[Deck, Side], ...] = (("a", ctx.out), ("b", ctx.in_))
-    for deck, side in sides:
+    read: dict[str, lyrics.Lyrics] = {}
+    for deck, side in _decks(ctx):
         words = (lines.sure if deck == "b" else lines.heard)(lyrics.load(side.track_id), side.analysis)
         if words is None:
             what = f"can't check the {deck} voice: song {side.track_id} has no lyrics"
             found.append(Problem(1, plan.start, what))
             continue
         sung[deck] = _look(plan, side, deck, words)
-        found += _edges(sung[deck], words, plan, deck, 60 / side.bpm)
+        read[deck] = words
         found += [p for c in plan.clips if c.deck == deck for p in _silent(c, side, words, tempo)]
 
-    found += _off_key(plan, ctx, sung, beat)
+    for _, what, cut in cuts.faults(voice_cuts(plan, ctx, read, name)):
+        found.append(Problem(1, tempo.beat(cut.time), _said(what, cut)))
+    may = None
+    if heard.originals:
+        may = allowance(facts(heard.both, ctx, *heard.originals, heard.a, name, sung, read))
+    off_key = _off_key(plan, ctx, sung, beat)
+    found += [p for p in off_key if not (may and p.seconds and p.seconds <= may.off_key_s + 0.05)]
     if len(sung) == 2:
         a, b = sung["a"].level, sung["b"].level
         both = (a > 0.3) & (b > 0.3)
@@ -586,7 +1004,7 @@ def check(plan: RenderPlan, ctx: TransitionContext, heard: Layers) -> list[Probl
     found += _all_at_once(plan, ctx, heard, sung, beat, step)
     found += [Problem(8, beat(at), what) for at, what in _holes(plan, heard, sung, normal, step)]
 
-    if bass_overlap(heard.a, heard.b):
+    if bass_overlap_s(heard.a, heard.b) > (may.basslines_s if may else limits.BASSLINES_S) + 0.005:
         found.append(Problem(3, plan.land, "two basslines"))
     return sorted(found, key=lambda p: p.beat)
 
@@ -617,7 +1035,7 @@ def _off_key(
         rank = pitch_rank(*total)
         if clash(sides[deck].analysis.key.camelot, sides[other].analysis.key.camelot) > 1 or rank > NEAR_TOP:
             what = f"the {deck} voice doesn't fit the music under it (rank {rank} of 12)"
-            found.append(Problem(PITCH, beat(over[0]), what))
+            found.append(Problem(PITCH, beat(over[0]), what, len(over) * STEP))
     return found
 
 

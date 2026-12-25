@@ -8,6 +8,7 @@ import type {
   GridBody,
   HelloEvent,
   LibraryInfo,
+  LyricWordEvent,
   MatchReport,
   NextUpEvent,
   NowPlayingEvent,
@@ -23,6 +24,7 @@ import type {
 
 export type EventOf<T extends EngineEvent['type']> = Extract<EngineEvent, { type: T }>
 type Listener<T extends EngineEvent['type']> = (event: EventOf<T>) => void
+type LyricsListener = (words: readonly LyricWordEvent[]) => void
 
 /** Everything except telemetry, which changes too often for React. */
 export interface EngineStore {
@@ -41,6 +43,8 @@ const DECISIONS = 200
 const CLOCK_SAMPLES = 30
 const RETRY_MIN_MS = 250
 const RETRY_MAX_MS = 5000
+/** How long a word that has ended stays in the list, so a renderer can fade it out. */
+const LYRIC_TAIL_MS = 2000
 
 export class EngineError extends Error {
   constructor(
@@ -74,6 +78,8 @@ export class EngineClient {
 
   private readonly base: string
   private readonly listeners = new Map<string, Set<(event: EngineEvent) => void>>()
+  private words: readonly LyricWordEvent[] = []
+  private readonly lyricListeners = new Set<LyricsListener>()
   private socket: WebSocket | null = null
   private retryMs = RETRY_MIN_MS
   private retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -98,6 +104,17 @@ export class EngineClient {
     clearTimeout(this.retryTimer)
     this.socket?.close()
     this.socket = null
+    this.setWords([])
+  }
+
+  /**
+   * The words sung now and soon, by start_ms: compare with audibleMs(). Called at once and on every change
+   * with the whole list, so a listener only has to keep the latest one.
+   */
+  onLyrics(listener: LyricsListener): () => void {
+    this.lyricListeners.add(listener)
+    listener(this.words)
+    return () => this.lyricListeners.delete(listener)
   }
 
   on<T extends EngineEvent['type']>(type: T, listener: Listener<T>): () => void {
@@ -181,6 +198,7 @@ export class EngineClient {
       this.socket = null
       this.telemetry.current = null
       this.history.length = 0
+      this.setWords([]) // the engine sends what still counts to a new connection
       if (this.closed) return
       this.store.setState({ status: 'offline' })
       this.retryTimer = setTimeout(() => this.open(), this.retryMs)
@@ -218,8 +236,30 @@ export class EngineClient {
       case 'error':
         this.store.setState({ lastError: event })
         break
+      case 'lyric_word':
+        this.addWord(event)
+        break
+      case 'lyric_reset':
+        this.setWords([])
+        break
     }
     this.listeners.get(event.type)?.forEach((listener) => listener(event))
+  }
+
+  private addWord(word: LyricWordEvent): void {
+    const over = (this.audibleMs() ?? 0) - LYRIC_TAIL_MS
+    const kept = this.words.filter(
+      (w) =>
+        w.end_ms > over &&
+        !(w.track_id === word.track_id && w.line_id === word.line_id && w.start_ms === word.start_ms)
+    )
+    this.setWords([...kept, word].sort((a, b) => a.start_ms - b.start_ms))
+  }
+
+  private setWords(words: readonly LyricWordEvent[]): void {
+    if (!words.length && !this.words.length) return
+    this.words = words
+    this.lyricListeners.forEach((listener) => listener(words))
   }
 
   private syncClock(event: HelloEvent | ClockEvent): void {

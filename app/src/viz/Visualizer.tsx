@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { engineClient } from '../shared/engine-client'
 import { DevPanel } from './DevPanel'
+import { SmokeStage } from './smoke/stage'
+import { modeFor } from './smoke/config'
 import { VizStage } from './stage'
 // Job I's effects register themselves on import. The glob is fine with the folder being empty.
 import.meta.glob('./events/index.ts', { eager: true })
@@ -31,20 +33,23 @@ export function Visualizer({
   expanded
 }: VisualizerProps) {
   const host = useRef<HTMLDivElement>(null)
-  const stage = useRef<VizStage | null>(null)
+  const stage = useRef<VizStage | SmokeStage | null>(null)
+  const [mode, setMode] = useState(() => modeFor(localStorage.getItem('VIZ_MODE')))
   const [inspected, inspect] = useState<VizStage | null>(null)
 
   useEffect(() => {
     if (!host.current) return
-    const mounted = new VizStage(host.current, engineClient())
+    const client = engineClient()
+    const smoke = mode === 'smoke'
+    const mounted = (smoke && SmokeStage.create(host.current, client)) || new VizStage(host.current, client)
     stage.current = mounted
-    if (import.meta.env.DEV) window.__viz = mounted
+    if (import.meta.env.DEV && mounted instanceof VizStage) window.__viz = mounted
     return () => {
       stage.current = null
       if (import.meta.env.DEV && window.__viz === mounted) delete window.__viz
       mounted.dispose()
     }
-  }, [])
+  }, [mode])
 
   // After the mount effect, so it also sets up a fresh stage. Changes never rebuild the renderer.
   useEffect(() => {
@@ -54,19 +59,43 @@ export function Visualizer({
       reducedMotion: reducedMotion ?? null,
       expanded: expanded ?? null
     })
-  }, [quality, backgroundCover, reducedMotion, expanded])
+  }, [mode, quality, backgroundCover, reducedMotion, expanded])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (
+        import.meta.env.DEV &&
+        !event.repeat &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.metaKey &&
+        !(event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]'))
+      ) {
+        const mounted = stage.current
+        if (event.code === 'KeyV') {
+          const next = mounted instanceof VizStage ? 'smoke' : 'orb'
+          localStorage.setItem('VIZ_MODE', next)
+          inspect(null)
+          setMode(next)
+        } else if (mounted instanceof SmokeStage) {
+          if (event.code === 'KeyF') mounted.materialMix = mounted.materialMix >= 1 ? 0 : mounted.materialMix + 0.5
+          if (event.code === 'KeyL') mounted.toggleLyrics()
+          if (event.code === 'KeyR') mounted.enableCenterRing = !mounted.enableCenterRing
+        }
+      }
       if (event.ctrlKey && event.shiftKey && event.code === 'KeyV') {
         event.preventDefault()
-        inspect((open) => (open ? null : stage.current))
+        inspect((open) => (open || !(stage.current instanceof VizStage) ? null : stage.current))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(() => {
+    if (import.meta.env.DEV && window.__smoke) window.__smoke.commits++
+  })
   return (
     <>
       <div ref={host} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />

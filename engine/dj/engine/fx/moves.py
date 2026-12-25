@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -24,6 +25,7 @@ from dj.engine.tracks import Song, StemStore
 from dj.engine.transitions import TransitionContext
 from dj.files import os_path
 
+LEAST_FREE_GB = 30
 BEFORE_S, AFTER_S = 12.0, 12.0
 TRY_OUT = 8  # exits to try per move
 
@@ -58,9 +60,18 @@ def contexts(a: Song, b: Song, move: Any, stems: StemStore, seed: int = 0) -> li
     return made
 
 
+def disk_room(folder: Path) -> None:
+    """Stop before a render when the disk it goes to is nearly full. Asked again before every file."""
+    there = next(p for p in (folder.absolute(), *folder.absolute().parents) if p.exists())
+    free = shutil.disk_usage(there).free / 1e9
+    if free < LEAST_FREE_GB:
+        raise SystemExit(f"Only {free:.0f} GB free on {there.anchor} Renders stop under {LEAST_FREE_GB} GB.")
+
+
 def render_moves(a: Path, b: Path, out_dir: Path) -> list[Path]:
     from dj.engine.offline import open_song
 
+    disk_room(out_dir)
     first, second = open_song(a), open_song(b)
     with pin(first.id, second.id):
         return _render_moves(first, second, out_dir)
@@ -88,6 +99,7 @@ def _render_moves(first: Song, second: Song, out_dir: Path) -> list[Path]:
     written: list[Path] = []
     log: dict[str, Any] = {}
     for move in MOVES:
+        disk_room(out_dir)
         begun = time.perf_counter()
         was_on = move.enabled
         move.enabled = True
@@ -112,7 +124,7 @@ def _render_moves(first: Song, second: Song, out_dir: Path) -> list[Path]:
         path = folder / f"{move.name} - {pair}.wav"
         sf.write(os_path(path), join(first, second, made, BEFORE_S, AFTER_S), SR, subtype="PCM_24")
         written.append(path)
-        problems = check(plan, ctx, heard)
+        problems = check(plan, ctx, heard, move.name)
         lead = min(BEFORE_S, made.a_from / SR)
         grid = {
             deck: off_grid_ms(heard, plan, deck, *span)  # type: ignore[arg-type]

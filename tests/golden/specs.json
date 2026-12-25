@@ -1,0 +1,125 @@
+{
+  "source_commit": "2f549ee",
+  "references": [
+    {
+      "name": "quick_cut_1",
+      "clip": "Quick cut double drop 1 - Get Low into Not Like Us",
+      "recipe": "quick_cut_double_drop",
+      "songs": ["Get Low", "Not Like Us"],
+      "ids": ["01342b8913bb7c6c", "652f376b5a2c7302"],
+      "bpm": 100.99,
+      "window_s": [14.2591, 19.0124],
+      "source_times": {"outgoing_start_s": 38.9997, "switch_s": 58.0121, "incoming_entry_s": 178.2272, "switch_in_clip_s": 19.0124},
+      "why": {
+        "timing": "The last 8 beats of the outgoing hook. Counting back from the switch: beat 6 is the incoming drop's first beat, 5 the outgoing hook's first beat, 4 and 3 run on, 2 is the incoming again, 1 the outgoing again. 12 ms fades.",
+        "layer": "The incoming drums, bass and music are cut into the outgoing bed. The outgoing vocal carries on over the cuts.",
+        "landing": "The incoming drop takes over on the switch. What follows was criticised (new vocal too sudden) and is not scored."
+      }
+    },
+    {
+      "name": "quick_cut_2",
+      "clip": "Quick cut double drop 2 - HUMBLE. into KEHLANI (Remix) (feat. Kehlani)",
+      "recipe": "quick_cut_double_drop",
+      "songs": ["HUMBLE", "KEHLANI"],
+      "ids": ["f248d0d39966a7cd", "aac156aeafc7e2b5"],
+      "bpm": 150.0,
+      "window_s": [9.6001, 12.8001],
+      "source_times": {"outgoing_start_s": 39.6072, "switch_s": 52.4073, "incoming_entry_s": 12.0375, "switch_in_clip_s": 12.8001},
+      "why": {
+        "timing": "The same 6-beat trade as quick_cut_1 (new, old, run, run, new, old) at 150 BPM.",
+        "layer": "The incoming bed is cut into the outgoing bed; the outgoing vocal carries on.",
+        "landing": "The incoming drop takes over on the switch. The user found what follows a little sudden; not scored."
+      }
+    },
+    {
+      "name": "quick_cut_3",
+      "clip": "Quick cut double drop 3 - Mask Off into God's Plan",
+      "recipe": "quick_cut_double_drop",
+      "songs": ["Mask Off", "God's Plan"],
+      "ids": ["48509eaae152781f", "2dc16f60365e7151"],
+      "bpm": 75.0,
+      "window_s": [19.2011, 25.6011],
+      "source_times": {"outgoing_start_s": 38.4256, "switch_s": 64.0267, "incoming_entry_s": 99.5005, "switch_in_clip_s": 25.6011},
+      "why": {
+        "timing": "The same 6-beat trade at 75 BPM.",
+        "layer": "The incoming bed is cut into the outgoing bed; the outgoing vocal carries on.",
+        "landing": "The incoming drop takes over on the switch; not scored after it."
+      }
+    },
+    {
+      "name": "acapella_1",
+      "clip": "Acapella over beat 1 - Favorite Lie into Hot In Herre",
+      "recipe": "acapella_over_beat",
+      "songs": ["Favorite Lie", "Hot In Herre"],
+      "ids": ["3935120d9f16a4bd", "33122f7f40fad9d0"],
+      "bpm": 113.5154,
+      "window_s": [0.0, 17.4434],
+      "source_times": {"outgoing_start_s": 35.9501, "switch_s": 52.8653, "incoming_entry_s": 97.3535, "incoming_vocal_from_s": 79.68, "switch_in_clip_s": 16.9148},
+      "why": {
+        "timing": "8 bars (32 beats) of the incoming vocal before the switch; the vocal enters 0.24 s into the clip.",
+        "layer": "Incoming vocal over the outgoing drums, bass and music. The outgoing vocal is out.",
+        "landing": "At the switch the incoming bed arrives under the vocal, which runs straight through: the same voice, so the change of beat lands without a break."
+      }
+    },
+    {
+      "name": "acapella_2",
+      "clip": "Acapella over beat 2 - Drop It Like It's Hot into Mood Swings",
+      "recipe": "acapella_over_beat",
+      "songs": ["Drop It Like It's Hot", "Mood Swings"],
+      "ids": ["22ee9fa6a3b4012f", "238b0ad54bf0605a"],
+      "bpm": 92.0,
+      "window_s": [0.0, 21.5217],
+      "source_times": {"outgoing_start_s": 41.8256, "switch_s": 62.6954, "incoming_entry_s": 64.1275, "incoming_vocal_from_s": 43.26, "switch_in_clip_s": 20.8696},
+      "why": {
+        "timing": "8 bars of the incoming vocal before the switch; the vocal enters 0.46 s into the clip.",
+        "layer": "Incoming vocal over the outgoing bed.",
+        "landing": "The incoming bed arrives at the switch under the same vocal."
+      }
+    },
+    {
+      "name": "acapella_3",
+      "clip": "Acapella over beat 3 - The Motto into High Fashion (feat. Mustard)",
+      "recipe": "acapella_over_beat",
+      "songs": ["The Motto", "High Fashion"],
+      "ids": ["09ee5a929e2af937", "6c22d1b8d2e944e4"],
+      "bpm": 101.0019,
+      "window_s": [0.0, 19.604],
+      "source_times": {"outgoing_start_s": 38.0959, "switch_s": 57.1059, "incoming_entry_s": 97.9783, "incoming_vocal_from_s": 78.54, "switch_in_clip_s": 19.0099},
+      "why": {
+        "timing": "8 bars of the incoming vocal before the switch; the vocal enters 0.15 s into the clip.",
+        "layer": "Incoming vocal over the outgoing bed.",
+        "landing": "The incoming bed arrives at the switch under the same vocal."
+      }
+    },
+    {
+      "name": "rewind_1",
+      "clip": "Rewind 1 - Favorite Lie into Hot In Herre",
+      "recipe": "rewind_pullup",
+      "songs": ["Favorite Lie", "Hot In Herre"],
+      "ids": ["3935120d9f16a4bd", "33122f7f40fad9d0"],
+      "bpm": 113.51,
+      "window_s": [12.6873, 19.0295],
+      "source_times": {"outgoing_start_s": 35.9501, "switch_s": 52.8653, "incoming_entry_s": 97.3535, "switch_in_clip_s": 16.9152},
+      "why": {
+        "timing": "The spin takes the last 2 beats before the switch; the restart is on the switch downbeat.",
+        "layer": "A backspin (end gain 0.45, played at 0.8) replaces the outgoing music stem; drums and bass keep the beat under it.",
+        "landing": "The incoming hook restarts from 97.35 s, vocal and bed together, with a short tail of the old drums across the cut."
+      }
+    },
+    {
+      "name": "she_said",
+      "clip": "Theme callback 2 - Yeah! into Die Hard (calls back In My Feelings)",
+      "recipe": "theme_callback",
+      "songs": ["Yeah!", "Die Hard"],
+      "ids": ["bfaea457c0e4590d", "7d336967232c9b6b"],
+      "bpm": 105.0,
+      "window_s": [14.0, 17.6],
+      "source_times": {"callback_song": "In My Feelings", "callback_id": "4872820dffb8e16d", "callback_start_s": 11.6, "callback_end_s": 14.7, "callback_in_clip_s": 14.8614},
+      "why": {
+        "timing": "'She said' ends and the callback line 'Keke, do you love me' starts at 14.86 s in the clip, with no gap and no overlap.",
+        "layer": "The callback vocal over the running bed, its tail thrown into a half-beat echo from 17.15 s.",
+        "landing": "The answer sounds like a direct reply; the user wants wordplay to work like this. The jump into Die Hard after it was jarring and is not scored."
+      }
+    }
+  ]
+}

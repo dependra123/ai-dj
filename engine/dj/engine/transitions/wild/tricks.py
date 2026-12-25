@@ -132,6 +132,7 @@ class Stutter(WildMove):
     """The old song's last word rolls over its drums and the new snare, then lets go into the drop."""
 
     name = "stutter"
+    chops_words = True
     tier: Tier = "spicy"
 
     def choose(self, a: Part, b: Part, ctx: TransitionContext, dice: random.Random) -> Choice | None:

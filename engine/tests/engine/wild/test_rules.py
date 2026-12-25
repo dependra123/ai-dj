@@ -6,13 +6,15 @@ import numpy as np
 import pytest
 from singers import context, loader
 
+from dj.engine.fx.drums import Groove
+from dj.engine.tempo import TempoMap
 from dj.engine.transitions import REGISTRY, Clip, RenderPlan
-from dj.engine.transitions.wild.rules import PITCH, check, layers
+from dj.engine.transitions.wild.rules import PITCH, _struck, check, facts, layers
 
 
-def judge(a, b, ctx, plan):
+def judge(a, b, ctx, plan, name=""):
     heard = layers(plan, ctx, a.song.audio, b.song.audio, loader(a, b))
-    return check(plan, ctx, heard)
+    return check(plan, ctx, heard, name)
 
 
 def rules(problems):
@@ -46,12 +48,16 @@ def swap(plan, index, **changes):
     return replace(plan, clips=tuple(clips))
 
 
+def said(problems, deck):
+    return [p for p in problems if p.rule == 1 and p.what.startswith(f"{deck} voice cut")]
+
+
 def test_rule_1_a_cut_inside_a_word(handover):
     a, b, ctx, plan = handover
     i = solo(plan)
     stop = plan.clips[i].at + 4.4  # words last 0.8 of a beat, so this is halfway through one
     broken = swap(plan, i, gain=((stop - 0.04, 1.2), (stop, 0.0)))
-    assert any(p.rule == 1 and "a stops before its sentence ends" in p.what for p in judge(a, b, ctx, broken))
+    assert said(judge(a, b, ctx, broken), "a")
 
 
 def test_rule_1_a_late_start_inside_a_word(handover):
@@ -59,11 +65,12 @@ def test_rule_1_a_late_start_inside_a_word(handover):
     last = max(range(len(plan.clips)), key=lambda i: plan.clips[i].at)
     clip = plan.clips[last]
     broken = swap(plan, last, at=clip.at + 0.4, src=clip.src + 0.4, beats=clip.beats - 0.4)
-    assert any(p.rule == 1 and "b starts inside a line" in p.what for p in judge(a, b, ctx, broken))
+    assert said(judge(a, b, ctx, broken), "b")
 
 
 def test_rule_1_a_cut_between_two_words(handover):
-    """No word is hit, but the sentence is chopped. That is what sample 8 got wrong nine times."""
+    """No word is hit, but the sentence is chopped. Since Dec 24 that is no fault, only a cut in mid-line,
+    which costs a normal move points. Sample 8's endings fail because a word is left hanging."""
     a, b, ctx, plan = handover
     i = solo(plan)
     clip = plan.clips[i]
@@ -73,7 +80,10 @@ def test_rule_1_a_cut_between_two_words(handover):
         and not a.words.safe(ctx.out.cue_s + (clip.src + x - clip.at) * 0.6, 0.06)
     )  # fmt: skip
     broken = swap(plan, i, gain=((stop - 0.04, 1.2), (stop, 0.0)))
-    assert any(p.rule == 1 and "a stops before its sentence ends" in p.what for p in judge(a, b, ctx, broken))
+    assert not said(judge(a, b, ctx, broken), "a")
+    heard = layers(broken, ctx, a.song.audio, b.song.audio, loader(a, b))
+    measured = facts(heard.both, ctx, a.song.audio, b.song.audio, heard.a, "vocal_handover")
+    assert measured.mid_line == 1
 
 
 def test_rule_1_lets_a_hook_word_be_chopped(pair):
@@ -82,7 +92,20 @@ def test_rule_1_lets_a_hook_word_be_chopped(pair):
     plan = REGISTRY["stutter"].render(ctx)
     rolls = [c for c in plan.clips if c.deck == "a" and c.source == "vocals"]
     assert len({round(c.src, 3) for c in rolls}) < len(rolls)  # the same word, again and again
-    assert 1 not in rules(judge(a, b, ctx, plan))
+    assert 1 not in rules(judge(a, b, ctx, plan, "stutter"))
+    assert 1 in rules(judge(a, b, ctx, plan))  # a move that doesn't declare it may not
+
+
+@pytest.mark.parametrize(
+    ("kind", "gain", "beat", "excused"),
+    [("house", 1., 5., True), ("house", 1., 5.5, False), ("house", 1., 5.02, False),
+     ("jersey", 1., 6.75, True), ("house", 0., 5., False), ("house", 1., 20., False)],
+)  # fmt: skip
+def test_only_a_kick_or_clap_on_the_cut_hides_a_click(handover, kind, gain, beat, excused):
+    _, _, _, plan = handover
+    drums = Clip("a", 4., 8., 4., source="drums", fn=Groove(kind, fill=False), gain=((4., gain),))
+    tempo = TempoMap([(0., 120.)])
+    assert _struck(replace(plan, clips=(drums,)), tempo, tempo.seconds(beat)) is excused
 
 
 def test_natural_pitch_nothing_is_shifted(handover):

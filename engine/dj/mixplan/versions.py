@@ -30,8 +30,10 @@ SOUND = (
 )  # fmt: skip
 WILD = tuple(f"engine/transitions/wild/{name}" for name in ("base", "build", "keys", "song"))
 RULES = (
-    "analysis/lyrics", "analysis/stems", "engine/lines", "engine/points", "engine/transitions/wild/keys",
-    "engine/transitions/wild/rules", "engine/transitions/wild/song", "mixplan/checks",
+    "analysis/lyrics", "analysis/stems", "engine/lines", "engine/points", "engine/transitions/wild/cuts",
+    "engine/transitions/wild/keys", "engine/transitions/wild/limits", "engine/transitions/wild/rules",
+    "engine/transitions/wild/song",
+    "mixplan/checks",
 )  # fmt: skip
 CHOICE = ("engine/align", "engine/planner", "mixplan/spots")  # where to look, but not how it sounds
 LIBRARIES = ("numba", "numpy", "pedalboard", "scipy", "soundfile")
@@ -205,6 +207,9 @@ def song_versions(
             found[part] = _digest(*(digest(where / name) for name in files))
         if selected != base:
             found["stems"] = _digest(selected.name, found["stems"])
+        picked = base / "beat_override.json"
+        if picked.is_file():  # a beat map picked by hand changes what the stored analysis says
+            found["analysis"] = _digest(found["analysis"], digest(picked))
         return found
     except FileNotFoundError:
         return None

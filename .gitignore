@@ -59,3 +59,8 @@ cache/
 credentials*.json
 secrets*
 .claude/settings.local.json
+
+# Local AI data and the llama.cpp binaries
+/data/
+/tools/llama/
+/tools/llama-loyal/

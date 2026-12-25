@@ -19,9 +19,10 @@ if (-not (Test-Path "$root/test_audio/_click120.wav")) {
 }
 
 $checks = @(
-    @{ Name = 'ruff'; Dir = 'engine'; Run = { uv run --no-sync ruff check --output-format concise dj tests ../scripts } }
+    @{ Name = 'ruff'; Dir = 'engine'; Run = { uv run --no-sync ruff check --output-format concise dj tests recipes ../tests/recipes ../scripts } }
     @{ Name = 'mypy'; Dir = 'engine'; Run = { uv run --no-sync mypy } }
     @{ Name = 'pytest'; Dir = 'engine'; Run = { uv run --no-sync pytest } }
+    @{ Name = 'recipes'; Dir = 'engine'; Run = { uv run --no-sync python -m pytest ../tests/recipes -p no:cacheprovider } }
     @{ Name = 'eslint'; Dir = '.'; Run = { npm run --silent lint } }
     @{ Name = 'tsc'; Dir = '.'; Run = { npm run --silent typecheck } }
     @{ Name = 'vitest'; Dir = '.'; Run = { npm run --silent test } }

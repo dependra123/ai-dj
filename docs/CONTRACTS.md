@@ -146,7 +146,12 @@ fx          {name: backspin|brake|stutter|echo|filter|drop|tag|riser|impact|ai_b
 queue       {items: [{track, source: auto|request, votes}]}
 decision    {kind, reason}                                       # for the log panel
 error       {code, message}
+lyric_word  {type, track_id, line_id, word, start_ms, end_ms, title, hook, echo, punch?, repeat_index?}
+lyric_reset {type}
 ```
+`lyric_word`: one sung word that will be heard. `[start_ms, end_ms)` is on the same clock as `fx.at_ms`. `track_id` is the song the voice comes from. `line_id` is one occurrence of one line; a whole line is sent in order, about 5 s before its first word (less right after a change). `title`/`hook` mark the line, `echo` the word thrown into an echo, `punch` a hard-hitting word (left out when false), `repeat_index` earlier occurrences of the same hook line in the song (hook lines only).
+`lyric_reset`: drop every word held. It goes out when something sent is no longer true (skip, another mix, pause, the clock moved); current and upcoming lines follow again once audio runs. A client also drops its words when the socket closes; a new connection gets the words still to come. No words means no events. `lyric_word` omits absent fields instead of sending null. Deduplicate by `track_id, line_id, start_ms`.
+
 LAN request server on `0.0.0.0:8765` exposes only: `GET /` (phone page), `GET /api/search?q=`, `POST /api/request {track_id, name}`, `POST /api/vote {request_id}`. Rate limit 10 req/min per IP. No control endpoints on this listener.
 
 ## 5. Fixtures (lead writes in scaffold)

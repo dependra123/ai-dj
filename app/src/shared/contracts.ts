@@ -28,6 +28,8 @@ export type EngineEvent =
   | QueueEvent
   | DecisionEvent
   | ErrorEvent
+  | LyricWordEvent
+  | LyricResetEvent
 
 export interface PlannedTransition {
   from_id: TrackId
@@ -614,6 +616,28 @@ export interface ErrorEvent {
   type: 'error'
   code: string
   message: string
+}
+/**
+ * One sung word that will be heard. A whole line is sent before its first word.
+ */
+export interface LyricWordEvent {
+  type: 'lyric_word'
+  track_id: TrackId
+  line_id: string
+  word: string
+  start_ms: number
+  end_ms: number
+  title: boolean
+  hook: boolean
+  echo: boolean
+  punch?: boolean
+  repeat_index?: number
+}
+/**
+ * Drop every lyric_word held so far. Current and upcoming lines follow again.
+ */
+export interface LyricResetEvent {
+  type: 'lyric_reset'
 }
 /**
  * Paths to 44.1 kHz FLAC, null until the stem pass has run.

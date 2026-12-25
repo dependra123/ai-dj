@@ -14,6 +14,7 @@ import queue
 import random
 import threading
 import time
+import weakref
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -50,7 +51,7 @@ from dj.contracts import (
     WildCandidate,
     WildDecision,
 )
-from dj.engine import lines, planner, points
+from dj.engine import lines, lyric_events, planner, points
 from dj.engine.align import lock_drums
 from dj.engine.dsp import SR
 from dj.engine.grid import BAR
@@ -235,6 +236,8 @@ class Engine:
         self._moves: list[str] = []
         self._since_wild = 0
         self._songs: dict[str, Song] = {}
+        self._words: dict[str, lyric_events.SongWords | None] = {}  # for lyric_word events
+        self._sung: weakref.WeakKeyDictionary[Blend, list[lyric_events.Piece]] = weakref.WeakKeyDictionary()
         self._overrides: dict[str, Analysis] = {}
         self._broken: set[tuple[str, str, str]] = set()  # (move, old song, new song) that wouldn't render
         self._unfit: set[str] = set()  # planned mixes that can't be played again as they were
@@ -590,6 +593,7 @@ class Engine:
         window = np.zeros((SIZE, 2), dtype=np.float32)
         due = time.perf_counter()
         underruns = 0
+        feed, words_failed = lyric_events.Feed(), False
         while not stop.is_set():
             due += TICK_S
             wait = due - time.perf_counter()
@@ -608,6 +612,20 @@ class Engine:
                     self._publish(ErrorEvent(type="error", code="underrun", message=text))
             except Exception:
                 log.exception("Events thread")
+            try:
+                self._send_words(feed)
+            except Exception as error:  # the type only, and once: a message could quote the words
+                if not words_failed:
+                    log.error("Lyric events: %s", type(error).__name__)
+                    words_failed = True
+
+    def _send_words(self, feed: lyric_events.Feed) -> None:
+        moving = self._playing and self._skew is not None and self.ring.anchor()[2]
+        events = feed.tick(
+            self.mixer.segments, self._words.get, self._sung, self._frame_now(), moving, self._ms_of
+        )  # fmt: skip
+        for event in events:
+            self._publish(event)
 
     def _flush(self, frame: int) -> None:
         while not self._outbox.empty():
@@ -908,6 +926,7 @@ class Engine:
             log.exception("Loading %s", item.track.title)
             self._load_failed(item, error)
             return None
+        words = lyric_events.load(self.config, item.track, analysis)
         with self._state:
             if self._streak >= STREAK:  # whatever was wrong is over
                 self._failed.clear()
@@ -923,9 +942,11 @@ class Engine:
             if nudged is not None and nudged is not analysis:  # while this was loading
                 song = song.with_analysis(nudged)
             self._songs[tid] = song
+            self._words[tid] = words
             keep = {tid} | {s.song.id for s in self.mixer.segments if isinstance(s, Solo)}
             for old in [k for k in self._songs if k not in keep]:
                 del self._songs[old]
+                self._words.pop(old, None)
             self._stems.gains[tid] = song.gain
         return song
 
@@ -1529,6 +1550,13 @@ class Engine:
                 handover = ratings.LiveMix.of(shown, planned_in_s, on_air.song, song, made, recipe)
             except Exception:
                 log.exception("Preparing the mix for rating")
+        try:
+            sung = lyric_events.blend_pieces(
+                made, choice.ctx, self._words.get(on_air.song.id), self._words.get(song.id)
+            )  # fmt: skip
+        except Exception as error:  # no words for this mix; it plays all the same
+            log.warning("Lyric events for %s: %s", choice.name, type(error).__name__)
+            sung = []
         art = self._art(item.track)
         entry = _entered_at(made, choice.ctx)
         planned = PlannedTransition(
@@ -1543,6 +1571,7 @@ class Engine:
                 return None
             if self._too_wild(wild, force_wild):
                 return None
+            self._sung[blend] = sung  # before the install, or the events thread could see it without them
             after = self.mixer.install(blend, waiting.blend if waiting else None)
             if after is None:
                 action = "keeping the prepared mix" if waiting else "trying again"

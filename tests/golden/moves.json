@@ -1,0 +1,100 @@
+{
+  "note": "Engine moves the user loved (scratch mix driver, job/rules-fixes), scored from the start of the move to two bars past its landing.",
+  "references": [
+    {
+      "name": "power_stronger",
+      "clip": "1 POWER into Stronger (tempo pivot)",
+      "source": "lab_rate2",
+      "songs": [
+        "POWER",
+        "Stronger"
+      ],
+      "bpm": 104.0,
+      "window_s": [
+        12.0,
+        29.773
+      ],
+      "why": {
+        "timing": "A tempo pivot; the move ends two bars into Stronger.",
+        "layer": "POWER's own chant plays over the pivot and ends before the new singer.",
+        "landing": "Rated love."
+      }
+    },
+    {
+      "name": "drop_it_gold_digger",
+      "clip": "2 Drop It Like Its Hot into Gold Digger (call and response)",
+      "source": "lab_rate2",
+      "songs": [
+        "Drop It",
+        "Gold Digger"
+      ],
+      "bpm": 93.4,
+      "window_s": [
+        12.0,
+        55.772
+      ],
+      "why": {
+        "timing": "Voices answer each other across the two songs; the move ends two bars after the landing.",
+        "layer": "Call and response vocals over the running beat.",
+        "landing": "Rated love."
+      }
+    },
+    {
+      "name": "gear_shift",
+      "clip": "4 Hot In Herre into Bodak Yellow (gear shift)",
+      "source": "lab_loved",
+      "songs": [
+        "Hot In Herre",
+        "Bodak Yellow"
+      ],
+      "bpm": 125.0,
+      "window_s": [
+        22.0,
+        38.61
+      ],
+      "why": {
+        "timing": "Chopped last word over a climb, landing 34.8 s in the clip.",
+        "layer": "A swell of the drop's melody into the downbeat, a quiet echo of the last word over the drop, thin old drums under it.",
+        "landing": "Rated love, 'awesome'."
+      }
+    },
+    {
+      "name": "voice_bridge",
+      "clip": "7 Get Low into Yeah (voice bridge)",
+      "source": "lab_loved",
+      "songs": [
+        "Get Low",
+        "Yeah"
+      ],
+      "bpm": 105.0,
+      "window_s": [
+        22.0,
+        40.65
+      ],
+      "why": {
+        "timing": "The old line hands over to the new voice; landing 36.1 s in the clip.",
+        "layer": "The new voice bridges into its own beat, a trace of the old melody under it.",
+        "landing": "Rated love."
+      }
+    },
+    {
+      "name": "spoken_tag",
+      "clip": "3 Bodak Yellow into Bad and Boujee (spoken tag)",
+      "source": "lab_loved",
+      "songs": [
+        "Bodak Yellow",
+        "Bad and Boujee"
+      ],
+      "bpm": 127.0,
+      "window_s": [
+        22.0,
+        33.433
+      ],
+      "why": {
+        "timing": "The tag from 25.9 s in the clip, the drop at 29.65 s; the move ends two bars later.",
+        "layer": "The spoken tag alone over the old drums and bass with the melody low; the new melody opens in the second bar.",
+        "landing": "Rated love."
+      }
+    }
+  ]
+}

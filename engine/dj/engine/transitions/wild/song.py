@@ -275,3 +275,12 @@ def fits_over(
     if clash(singer.key, bed.key) > 1:
         return False
     return pitch_rank(singer.notes("voice", start, end), bed.notes("backing", bed_start, bed_end)) <= NEAR_TOP
+
+
+def snap(part: Part, first: float, last: float) -> float:
+    """The quietest moment of the voice between two song beats: the script's own way to pick a cut."""
+    words = part.words
+    if words is None:
+        return first
+    places = np.arange(part.time(first), part.time(last), .02).tolist()
+    return part.src(min(places, key=lambda t: words.level(t - .05, t + .05), default=part.time(first)))
